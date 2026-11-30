@@ -36,6 +36,42 @@ all three.** Re-triage before planning work off this list.
 
 ## Correctness
 
+### GPU detection counts cards the node's Ollama cannot use `OPEN` (found 2026-11-30, issue #9)
+
+**Seen:** a reporter's `/fleet/status` ([#9](https://github.com/geeks-accelerator/ollama-herd/issues/9),
+three nodes on 0.12.13). `evok-nvidia` (i7-6700K, 8 GB RAM, GTX 1660 Ti 6 GB) lists two
+`gpu_devices`: the 1660 Ti from `nvidia-smi`, and an "AMD GPU (card0)" from amdgpu sysfs at
+**15.92 GB total, 7.28 GB used** — the exact figures `evok-amd` (also an i7-6700K, the next
+address over) reports for its own discrete AMD card in the same snapshot. So `evok-nvidia`
+reads `gpu_total_gb` 21.92 and `model_memory_available_gb` 17.39, while its Ollama can use 6 GB
+of GPU plus 8 GB of RAM, and the AMD card's memory is counted twice across the fleet.
+
+**Likely cause (unconfirmed, asked on #9):** the two nodes are containers or VMs on one host.
+`common/gpu_memory._amdgpu_devices` reads every `card*` under `/sys/class/drm`, and a container
+sees the host's `/sys`; the module's docstring names container visibility as a feature. Nothing
+checks that the node's Ollama can use the device.
+
+**Consequence:** the scorer's fit gate and `fit_budget` would accept `qwen3-coder:30b`
+(18.6 GB) or `qwen3:14b` on `evok-nvidia`; Ollama would put most of it on an 8 GB machine's CPU.
+
+**Workaround:** `FLEET_NODE_GPU_MEMORY_GB=6` on that node.
+
+**Proposed fix (after the reporter answers):** count only GPUs the node's Ollama uses. Options,
+in order of preference: the backend Ollama reports (its `inference compute` log line names
+`library=ROCm|CUDA` and the device; no API exposes it today), the devices visible to the Ollama
+process (`ROCR_VISIBLE_DEVICES`/`HIP_VISIBLE_DEVICES`/`CUDA_VISIBLE_DEVICES`, `/dev/kfd` and
+`/dev/dri/renderD*` access), or at minimum a health check when two nodes report the same
+`(source, total_gb, used_gb)` device. A test should cover a node with sysfs AMD present and an
+NVIDIA-only Ollama.
+
+**Also from the same output (minor):** `memory_bandwidth_gbps` is 0.0 for the Ryzen AI Max+
+PRO 495 (Strix Halo) and the GTX 1660 Ti; `server/hardware_lookup.py` has neither, so the
+scorer's bandwidth-aware signals fall back for those nodes.
+
+**Confirmed on the same output:** the AMD APU path works on real hardware for the first time —
+`evok-x5` detects 160.0 GB (`mem_info_vram_total` 171798691840 bytes; Ollama reports
+160.0 GiB) and `model_memory_available_gb` 108.14 = 25.14 RAM + (160.0 − 77.0) GPU.
+
 ### The dashboard's throughput tiles barely move during a burst `FIXED` (found 2026-11-22, run 6)
 
 **Fixed (2026-11-22, unreleased).** The figure is labelled as the five-minute average it is, and a "now" line under it shows chunks per second from the change in each queue's `streamed_chunks` (counted by `QueueManager.progress`) between live updates. Not yet filmed against the 96-request batch.
