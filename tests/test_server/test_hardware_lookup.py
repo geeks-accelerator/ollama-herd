@@ -28,6 +28,20 @@ class TestResolveBandwidth:
     def test_apple_m4_max(self):
         assert resolve_bandwidth("Apple M4 Max") == 546.0
 
+    def test_issue_9_chip_strings(self):
+        """The two chips from issue #9's fleet, as their collectors report them."""
+        assert resolve_bandwidth("AMD Ryzen AI Max+ PRO 495 w/ Radeon 8065S") == 256.0
+        assert (
+            resolve_bandwidth(
+                "Intel(R) Core(TM) i7-6700K CPU @ 4.00GHz + NVIDIA GeForce GTX 1660 Ti"
+            )
+            == 288.0
+        )
+
+    def test_longer_gpu_names_match_before_their_prefix(self):
+        assert resolve_bandwidth("NVIDIA GeForce GTX 1660 SUPER") == 336.0
+        assert resolve_bandwidth("NVIDIA GeForce GTX 1660") == 192.0
+
     def test_whitespace_normalized(self):
         """Extra / inconsistent whitespace doesn't break lookup."""
         assert resolve_bandwidth("  apple   m3   ultra  ") == 819.0

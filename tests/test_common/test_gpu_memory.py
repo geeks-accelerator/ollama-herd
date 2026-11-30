@@ -71,6 +71,45 @@ class TestAmdgpu:
         (tmp_path / "renderD128").mkdir()
         assert [d.total_gb for d in _no_nvidia(tmp_path)] == [8.0]
 
+    def test_card_without_its_render_node_here_is_not_counted(self, tmp_path):
+        """Issue #9: a container sees the host's /sys, so a CUDA node listed its
+        neighbour's AMD card. No render node in this /dev means Ollama here
+        cannot open the card."""
+        sys_root, dev_root = tmp_path / "sys", tmp_path / "dev"
+        _card(sys_root, "card0", vram_total=16 * GB, vram_used=7 * GB, board_info=True)
+        (sys_root / "card0" / "device" / "drm" / "renderD128").mkdir(parents=True)
+        (dev_root / "dri").mkdir(parents=True)
+        assert detect_gpu_memory(drm_root=sys_root, nvidia_smi="", dev_root=dev_root) == []
+
+    def test_card_with_its_render_node_here_is_counted(self, tmp_path):
+        sys_root, dev_root = tmp_path / "sys", tmp_path / "dev"
+        _card(sys_root, "card1", vram_total=160 * GB, vram_used=77 * GB)
+        (sys_root / "card1" / "device" / "drm" / "renderD128").mkdir(parents=True)
+        (dev_root / "dri").mkdir(parents=True)
+        (dev_root / "dri" / "renderD128").touch()
+        (d,) = detect_gpu_memory(drm_root=sys_root, nvidia_smi="", dev_root=dev_root)
+        assert (d.total_gb, d.used_gb) == (160.0, 77.0)
+
+    def test_only_the_card_passed_in_counts(self, tmp_path):
+        """Two cards on the host, one passed into this container."""
+        sys_root, dev_root = tmp_path / "sys", tmp_path / "dev"
+        _card(sys_root, "card0", vram_total=16 * GB, board_info=True)
+        (sys_root / "card0" / "device" / "drm" / "renderD128").mkdir(parents=True)
+        _card(sys_root, "card1", vram_total=24 * GB, board_info=True)
+        (sys_root / "card1" / "device" / "drm" / "renderD129").mkdir(parents=True)
+        (dev_root / "dri").mkdir(parents=True)
+        (dev_root / "dri" / "renderD129").touch()
+        devices = detect_gpu_memory(drm_root=sys_root, nvidia_smi="", dev_root=dev_root)
+        assert [d.total_gb for d in devices] == [24.0]
+
+    def test_sysfs_naming_no_render_node_keeps_the_card(self, tmp_path):
+        """Nothing to check against: keep it rather than lose a real GPU."""
+        _card(tmp_path / "sys", "card0", vram_total=8 * GB)
+        devices = detect_gpu_memory(
+            drm_root=tmp_path / "sys", nvidia_smi="", dev_root=tmp_path / "empty-dev"
+        )
+        assert [d.total_gb for d in devices] == [8.0]
+
     def test_no_drm_directory(self, tmp_path):
         assert _no_nvidia(tmp_path / "missing") == []
 

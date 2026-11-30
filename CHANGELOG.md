@@ -15,6 +15,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only ran `launchctl setenv`, and launchd does not order login agents, so Ollama could
   start first and run without `LLAMA_ARG_CACHE_RAM`. It now restarts Ollama's login job
   if its server lacks the variable. Re-copy the plist if you installed it.
+- **A node no longer claims an AMD card it cannot use** ([#9](https://github.com/geeks-accelerator/ollama-herd/issues/9)).
+  A container sees the host's `/sys`, so every amdgpu card on the host counted as the node's
+  GPU memory, passed in or not: a reporter's CUDA node listed its neighbour's 16 GB AMD card and
+  was offered models its 6 GB card could not hold. A card now counts only when its render node
+  is in the node's own `/dev/dri`, which ROCm and Vulkan both need. The skip is logged.
+- **Memory bandwidth for AMD Ryzen AI Max APUs and the GTX 1660 family**, so the scorer's
+  bandwidth-aware signals work on those nodes instead of falling back.
 
 ## [0.12.13] - 2026-11-23
 

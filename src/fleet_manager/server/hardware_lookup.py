@@ -66,6 +66,15 @@ DISCRETE_GPU_BANDWIDTH_GBPS: dict[str, float] = {
     "rtx 3070": 448.0,
     "rtx 2080": 616.0,
     "rtx 2070": 448.0,
+    # Longer names first: matching is by substring, in this order.
+    "gtx 1660 super": 336.0,
+    "gtx 1660 ti": 288.0,
+    "gtx 1660": 192.0,
+    # AMD Ryzen AI Max (Strix Halo family) APUs: a 256-bit LPDDR5X bus, 256 GB/s
+    # on the Max+ 395; later parts may run faster memory, within the "right
+    # order of magnitude" this table promises.  The chip string is the CPU's
+    # own name, e.g. "AMD Ryzen AI Max+ PRO 495 w/ Radeon 8065S" (issue #9).
+    "ryzen ai max": 256.0,
 }
 
 

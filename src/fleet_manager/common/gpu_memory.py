@@ -19,7 +19,17 @@ unified-memory machines: Apple Silicon has neither source, and NVIDIA's GB10
 
 Linux only.  Reading sysfs needs no extra tools and works inside a container,
 where ``/sys`` is visible; ``nvidia-smi`` exists in a container only under
-``--gpus``.  Every failure reads as "no GPU memory found", never as 0 GB of a
+``--gpus``.
+
+**Visible is not usable.**  A container sees the host's ``/sys``, so every
+amdgpu card on the host shows up there whether or not it was passed in.  An
+AMD card counts only when its render node (``device/drm/renderD*`` in sysfs)
+also exists under this machine's ``/dev/dri``: ROCm and Vulkan both open it,
+and a container without the card has no such node.  Issue #9's report showed
+why: a node whose Ollama runs on CUDA claimed a neighbour's 16 GB AMD card,
+to the hundredth of a GB, and was offered models its 6 GB card and 8 GB of RAM
+could not hold.  A card whose sysfs names no render node is kept, since there
+is nothing to check it against.  Every failure reads as "no GPU memory found", never as 0 GB of a
 GPU that exists, and nothing here raises.
 
 Apple Silicon's limit is the other way round -- a cap inside RAM, not memory
@@ -45,15 +55,34 @@ logger = logging.getLogger(__name__)
 METAL_FRAMEWORK = "/System/Library/Frameworks/Metal.framework/Metal"
 OBJC_RUNTIME = "/usr/lib/libobjc.A.dylib"
 DRM_ROOT = Path("/sys/class/drm")
+DEV_ROOT = Path("/dev")
 _CARD = re.compile(r"^card\d+$")  # card0, not connectors like card0-HDMI-A-1
 _GB = 1024**3
 
 
-def detect_gpu_memory(drm_root: Path = DRM_ROOT, nvidia_smi: str | None = None) -> list[GpuDevice]:
+def detect_gpu_memory(
+    drm_root: Path = DRM_ROOT, nvidia_smi: str | None = None, dev_root: Path = DEV_ROOT
+) -> list[GpuDevice]:
     """Every GPU whose memory the OS does not count, with total and used GB."""
     if platform.system() != "Linux":
         return []
-    return _amdgpu_devices(drm_root) + _nvidia_devices(nvidia_smi or shutil.which("nvidia-smi"))
+    return _amdgpu_devices(drm_root, dev_root) + _nvidia_devices(
+        nvidia_smi or shutil.which("nvidia-smi")
+    )
+
+
+_reported_unusable: set[str] = set()
+
+
+def _render_node_missing(dev: Path, dev_root: Path) -> str | None:
+    """The card's render node when sysfs names one this machine's /dev lacks."""
+    try:
+        nodes = sorted(p.name for p in (dev / "drm").iterdir() if p.name.startswith("renderD"))
+    except OSError:
+        return None
+    if not nodes or any((dev_root / "dri" / n).exists() for n in nodes):
+        return None
+    return nodes[0]
 
 
 def _read_int(path: Path) -> int | None:
@@ -63,7 +92,7 @@ def _read_int(path: Path) -> int | None:
         return None
 
 
-def _amdgpu_devices(drm_root: Path) -> list[GpuDevice]:
+def _amdgpu_devices(drm_root: Path, dev_root: Path = DEV_ROOT) -> list[GpuDevice]:
     devices = []
     try:
         cards = sorted(p for p in drm_root.iterdir() if _CARD.match(p.name))
@@ -74,6 +103,20 @@ def _amdgpu_devices(drm_root: Path) -> list[GpuDevice]:
         total = _read_int(dev / "mem_info_vram_total")
         if not total:
             continue  # not an amdgpu device, or nothing carved out
+        missing = _render_node_missing(dev, dev_root)
+        if missing:
+            if card.name not in _reported_unusable:
+                _reported_unusable.add(card.name)
+                logger.info(
+                    "Not counting %s's %.1f GB of GPU memory: its render node %s is not in "
+                    "%s/dri, so Ollama here cannot use it (a container without the card "
+                    "passed in sees the host's /sys). Set FLEET_NODE_GPU_MEMORY_GB to override.",
+                    card.name,
+                    total / _GB,
+                    missing,
+                    dev_root,
+                )
+            continue
         used = _read_int(dev / "mem_info_vram_used") or 0
         # amdgpu hides board_info on APUs (amdgpu_device.c); its absence is a
         # hint, not proof, so it only labels the device and decides nothing.

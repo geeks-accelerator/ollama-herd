@@ -36,7 +36,7 @@ all three.** Re-triage before planning work off this list.
 
 ## Correctness
 
-### GPU detection counts cards the node's Ollama cannot use `OPEN` (found 2026-11-30, issue #9)
+### GPU detection counts cards the node's Ollama cannot use `PARTIAL` (found 2026-11-30, issue #9)
 
 **Seen:** a reporter's `/fleet/status` ([#9](https://github.com/geeks-accelerator/ollama-herd/issues/9),
 three nodes on 0.12.13). `evok-nvidia` (i7-6700K, 8 GB RAM, GTX 1660 Ti 6 GB) lists two
@@ -56,6 +56,16 @@ checks that the node's Ollama can use the device.
 
 **Workaround:** `FLEET_NODE_GPU_MEMORY_GB=6` on that node.
 
+**Fixed on `main` (unreleased), for the container case:** an amdgpu card counts only when its
+render node (`device/drm/renderD*` in sysfs) also exists under this machine's `/dev/dri`
+(`gpu_memory._render_node_missing`). ROCm and Vulkan both open that node, and a container
+without the card passed in has none, so the host's card is no longer claimed; the skip is
+logged once per card at INFO. A `/dev/kfd` check was rejected because Ollama's Vulkan backend
+uses AMD cards without it. A card whose sysfs names no render node is kept. **Still open:** a
+privileged container (all of the host's `/dev`) or a host whose Ollama is CUDA-only beside an
+AMD card would still count it; that needs the backend Ollama itself reports (below). Waiting on
+the reporter's `ls /sys/class/drm/` and setup to confirm which case #9 is.
+
 **Proposed fix (after the reporter answers):** count only GPUs the node's Ollama uses. Options,
 in order of preference: the backend Ollama reports (its `inference compute` log line names
 `library=ROCm|CUDA` and the device; no API exposes it today), the devices visible to the Ollama
@@ -64,9 +74,11 @@ process (`ROCR_VISIBLE_DEVICES`/`HIP_VISIBLE_DEVICES`/`CUDA_VISIBLE_DEVICES`, `/
 `(source, total_gb, used_gb)` device. A test should cover a node with sysfs AMD present and an
 NVIDIA-only Ollama.
 
-**Also from the same output (minor):** `memory_bandwidth_gbps` is 0.0 for the Ryzen AI Max+
-PRO 495 (Strix Halo) and the GTX 1660 Ti; `server/hardware_lookup.py` has neither, so the
-scorer's bandwidth-aware signals fall back for those nodes.
+**Also from the same output (minor), `FIXED` on `main`:** `memory_bandwidth_gbps` was 0.0 for
+the Ryzen AI Max+ PRO 495 and the GTX 1660 Ti. `server/hardware_lookup.py` now has
+`ryzen ai max` (256 GB/s, the Max+ 395's 256-bit LPDDR5X; the PRO 495's own figure is not
+confirmed) and the GTX 1660 family (Ti 288, SUPER 336, plain 192), longer names first because
+matching is by substring.
 
 **Confirmed on the same output:** the AMD APU path works on real hardware for the first time —
 `evok-x5` detects 160.0 GB (`mem_info_vram_total` 171798691840 bytes; Ollama reports
