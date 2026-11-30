@@ -1,7 +1,50 @@
 # Testing AMD GPU detection on real hardware
 
-**Created:** 2026-11-30 · **Status:** planned, not run. Needs an AMD GPU VM and approval to spend
-(about 2-3 hours of one GPU).
+**Created:** 2026-11-30 · **Status:** step 1 (premise, Lambda) **done 2026-11-30, passed**; the AMD
+run (step 3) is planned, not run, and waits on the reporter (step 2). Needs an AMD GPU VM and
+approval to spend (about 2-3 hours of one GPU).
+
+## Order
+
+1. **Premise and mechanism on Lambda (done).** Nothing in the render-node check is AMD-specific:
+   every DRM driver (nvidia-drm, virtio-gpu, i915) creates `card*/device/drm/renderD*` in sysfs.
+   So whether a container sees the host's cards, and whether `_render_node_missing` decides
+   correctly, can be tested on any Linux machine with a DRM device. Results below.
+2. **The reporter's setup (#9).** Docker, LXC, VMs or bare metal decides whether the fix covers
+   #9 at all: LXC or Compose with `/dev/dri` bind-mounted, or bare metal with a CUDA-only Ollama,
+   would still count the neighbour's card. Ask them to re-run `main` (or the release) on
+   `evok-nvidia` and send `/fleet/status` again: their machine is the best test of the case.
+3. **The AMD run (below)**, only for what steps 1-2 cannot settle: the amdgpu memory figures on a
+   discrete card, used-memory tracking under ROCm (B), the ROCm container setup (E), and MI300X
+   compute partitioning (one card exposed as several cards/render nodes may count memory wrongly;
+   record `amd-smi` partition mode and every `card*`'s `mem_info_vram_total`).
+
+## Step 1 results: Lambda, 2026-11-30
+
+`gpu_1x_rtx6000`, North Texas, Lambda Stack 22.04, kernel 6.8.0-1064-nvidia, Docker 29.9.2 with
+the NVIDIA Container Toolkit. About 15 minutes billed at $0.69/hr (~$0.17), terminated after.
+Two DRM cards: `card0` (virtio-gpu, `renderD128`) and `card1` (nvidia, `renderD129`).
+
+**Premise holds.** In `ubuntu:24.04` with no devices, `/sys/class/drm/` lists `card0 card1
+renderD128 renderD129` with each card's `device/drm/renderD*` readable, and `/dev/dri` does not
+exist. With `--gpus all`, `/dev/dri` holds only `card1 renderD129`.
+
+**Mechanism holds.** `_render_node_missing` from `6605192`, run against the real `/sys` and `/dev`
+in `python:3.12-slim` (the module loaded on its own, `GpuDevice` stubbed):
+
+| Setup | `card0` (virtio) | `card1` (nvidia) |
+|---|---|---|
+| Host, no container | counted | counted |
+| Container, no devices | not counted (`renderD128` missing) | not counted (`renderD129` missing) |
+| `--device /dev/dri` | counted | counted |
+| `--device /dev/dri/renderD129` | not counted | counted |
+| `--gpus all` | not counted | counted |
+| `--privileged` | counted | counted |
+
+So `test_only_the_card_passed_in_counts` is confirmed on a real kernel (it no longer needs an 8x
+droplet), and `--gpus all` shows the fix also covers a CUDA container on a host with an AMD card,
+which the issue had listed as open. `--privileged` is the known gap, confirmed. Not exercised:
+the amdgpu `mem_info_*` files, since there is no AMD card.
 
 ## Why
 
@@ -34,9 +77,8 @@ capacity: AMD Developer Cloud (credits programme; not checked), Vultr, TensorWav
 What one MI300X cannot test:
 
 - **The APU carve-out shape.** #9's machine already confirmed it; there is no rentable APU.
-- **Two cards, one passed in** (`test_only_the_card_passed_in_counts`). Needs a multi-GPU droplet
-  (8x only, far more expensive). Skip; the unit test covers the selection logic, and the single-card
-  container tests prove the mechanism it depends on.
+- **Two cards, one passed in** (`test_only_the_card_passed_in_counts`): done in step 1 on Lambda's
+  two DRM cards, so no multi-GPU droplet is needed.
 
 ## Setup (on the droplet)
 
@@ -72,7 +114,16 @@ Router on the droplet (`uv run herd`), one node at a time, read `/fleet/status` 
 | I | A, with a request routed through the router | `200`, served by the node, `X-Fleet-Node` set | the node routes normally with detection on |
 
 Build the `main` image locally (`docker build -t herd:main .`) and point the containerised node at
-the router with `--router-url http://<droplet-ip>:11435` so mDNS is not part of the test.
+the router with `--router-url http://127.0.0.1:11435` (every container is on the host network) so
+mDNS is not part of the test, and **never the droplet's public IP**: a droplet has no firewall by
+default and the router has no auth. Pass to every `docker run`: `-e FLEET_NODE_TELEMETRY=false`
+(the shell `export` does not reach containers), `-e FLEET_NODE_NODE_ID=test-<letter>` (on the host
+network every node otherwise registers under the droplet's hostname, so a `/fleet/status` read
+can be the previous test's), and `-e FLEET_NODE_OLLAMA_HOST=http://127.0.0.1:11434`. For test B,
+write the tolerance down before the run: `mem_info_vram_used` includes KV cache and ROCm's
+runtime, so it will exceed `size_vram`. Test A will report bandwidth 0.0 until MI300X is in
+`hardware_lookup.py`; record it, it is not a failure. A restart logs D's `Not counting` line again
+(the once-only set is per process).
 
 While on the box, also record (follow-ups, not pass/fail):
 
@@ -84,7 +135,8 @@ While on the box, also record (follow-ups, not pass/fail):
 
 ## Done when
 
-- A, B, D, E, F, H, I pass, and C reproduces the bug. G is recorded either way.
+- A, B, D, E, F, H, I pass, and C reproduces the bug. G is recorded either way. (C's premise and
+  D/F/G's mechanism already passed in step 1; on AMD they confirm the same with amdgpu figures.)
 - Results go in `issues-7-and-9-2026-11.md` as "Tested on real AMD hardware", beside the NVIDIA
   table, with the recorded outputs; the `docs/issues.md` entry moves to `FIXED` for the container
   case if D passes, and keeps the privileged and CUDA-beside-AMD cases open.

@@ -61,10 +61,24 @@ render node (`device/drm/renderD*` in sysfs) also exists under this machine's `/
 (`gpu_memory._render_node_missing`). ROCm and Vulkan both open that node, and a container
 without the card passed in has none, so the host's card is no longer claimed; the skip is
 logged once per card at INFO. A `/dev/kfd` check was rejected because Ollama's Vulkan backend
-uses AMD cards without it. A card whose sysfs names no render node is kept. **Still open:** a
-privileged container (all of the host's `/dev`) or a host whose Ollama is CUDA-only beside an
-AMD card would still count it; that needs the backend Ollama itself reports (below). Waiting on
-the reporter's `ls /sys/class/drm/` and setup to confirm which case #9 is.
+uses AMD cards without it. A card whose sysfs names no render node is kept.
+
+**Premise and mechanism verified 2026-11-30** on a Lambda `gpu_1x_rtx6000` (Docker 29.9.2, two
+DRM cards: virtio `card0`/`renderD128`, NVIDIA `card1`/`renderD129`), running
+`_render_node_missing` from `6605192` against the real `/sys` and `/dev` in each setup. A
+container given no devices **does** see both host cards in `/sys/class/drm` and has no
+`/dev/dri`, so the #9 shape is real for Docker. Results: no devices → neither counted;
+`--device /dev/dri` → both; `--device /dev/dri/renderD129` → only `card1` (the two-cards,
+one-passed-in case, on a real kernel); `--gpus all` → only `card1`, because the NVIDIA toolkit
+passes the NVIDIA card's own render node and not the other card's, so **a CUDA container on a
+host with an AMD card is covered too**; `--privileged` → both (the known gap, confirmed). The
+amdgpu memory files themselves were not exercised (no AMD card), so the figures rest on #9's
+APU and unit tests. Plan and raw output: `docs/plans/amd-gpu-detection-hardware-test.md`.
+
+**Still open:** a privileged container, and a bare-metal host (or LXC/VM with `/dev/dri`
+bind-mounted) whose Ollama is CUDA-only beside an AMD card would still count it; that needs the
+backend Ollama itself reports (below). Waiting on the reporter's `ls /sys/class/drm/` and setup to
+confirm which case #9 is.
 
 **Proposed fix (after the reporter answers):** count only GPUs the node's Ollama uses. Options,
 in order of preference: the backend Ollama reports (its `inference compute` log line names
