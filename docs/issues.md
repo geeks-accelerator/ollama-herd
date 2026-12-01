@@ -2787,6 +2787,24 @@ The watchdog detects stuck `/api/chat` and kills `ollama runner` processes via `
 
 ## External Dependencies
 
+### pytest-httpx's `httpx==0.28.*` held the suite on an httpx users no longer get `OPEN` (2026-12-01)
+
+**Problem:** `pytest-httpx` 0.36.2, a dev dependency, declares `httpx==0.28.*`. `uv.lock`
+therefore resolved httpx 0.28.1 and every test run, here and in any CI, used it, while
+`httpx>=0.27.0` lets pip and Homebrew users take 0.29.0 (released 2026-11-26). Found
+releasing 0.12.14, whose Homebrew closure moved to 0.29.0: the suite could only be run on
+it by forcing the version into a scratch venv.
+
+**What is in place:** `"httpx>=0.29.0"` beside Pillow in `[tool.uv] override-dependencies`,
+so the lock takes 0.29.0. The cap is declared, not needed: with pytest-httpx 0.36.2 on
+httpx 0.29.0 the full suite passes (2900, 2026-12-01). Repo-only, like the Pillow
+override; the published wheel's metadata is unchanged.
+
+**Remove when** a pytest-httpx release allows httpx 0.29: delete the httpx entry from
+the override, `uv lock`, and confirm the lock still resolves 0.29. If pytest-httpx
+stays pinned for long, its surface here is small (six test files: `add_response`,
+`add_callback`, `add_exception`, `get_requests`, `reset`), so replacing it is cheap.
+
 ### fastembed's `pillow<13` cap keeps PyPI users on a Pillow with 28 advisories `OPEN` (2026-10-22)
 
 **Problem:** Pillow 12.3.0 carries 28 advisories (3 critical: a heap overflow in

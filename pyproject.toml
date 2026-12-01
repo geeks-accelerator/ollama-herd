@@ -116,4 +116,9 @@ dev = []
 # Pillow 13.0.0 fixes.  Applies only to resolution inside this repo -- the
 # local fleet and the test suite -- never to the published wheel's metadata.
 # Remove when fastembed lifts the cap: tracked in docs/issues.md.
-override-dependencies = ["pillow>=13.0.0"]
+#
+# pytest-httpx 0.36.2 (a dev dependency) declares httpx==0.28.*, which held the
+# lock -- and so the suite -- on 0.28 while pip and Homebrew users get 0.29.
+# Its tests pass on 0.29; the cap is declared, not needed. Remove when
+# pytest-httpx allows 0.29: tracked in docs/issues.md.
+override-dependencies = ["pillow>=13.0.0", "httpx>=0.29.0"]

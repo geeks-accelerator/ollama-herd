@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Mac to let herd use more. The `parallelism_unknown` health check now says so. A node that does
   not report its Ollama version keeps the old rules.
 
+### Fixed
+
+- **The test suite runs on the httpx users install.** `pytest-httpx` declares `httpx==0.28.*`, which held the lock, and every test run, on 0.28.1 while pip and Homebrew resolve 0.29.0. A repo-only `[tool.uv]` override lifts it; the suite passes on 0.29.0. Removal condition in `docs/issues.md`.
+
 ## [0.12.14] - 2026-11-30
 
 ### Fixed
