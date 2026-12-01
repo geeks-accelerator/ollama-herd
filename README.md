@@ -279,6 +279,17 @@ Two CLI entry points, one Python package:
 | [Docker](docs/guides/docker.md) | The container image: the router anywhere, nodes on Linux, never Mac or Windows nodes |
 | [Changelog](CHANGELOG.md) | What's new in each release |
 
+Guides on the website:
+
+| Guide | Description |
+|-------|-------------|
+| [Multi-machine benchmark](https://ollamaherd.com/guides/ollama-multi-machine-benchmark) | Herd against round-robin on the same machines, with the raw data |
+| [Ollama load balancing](https://ollamaherd.com/guides/ollama-load-balancing) | HAProxy, nginx, purpose-built balancers and Herd, side by side |
+| [Concurrent requests](https://ollamaherd.com/guides/ollama-concurrent-requests) | `OLLAMA_NUM_PARALLEL`, what it costs in memory, and when a second machine is better |
+| [Mac cluster](https://ollamaherd.com/guides/mac-mini-cluster) | Routing across Macs versus sharding one model over them |
+| [Open WebUI with several Ollama servers](https://ollamaherd.com/guides/open-webui-multiple-ollama-servers) | One connection for the whole fleet |
+| [Claude Code](https://ollamaherd.com/guides/claude-code) and [Codex](https://ollamaherd.com/guides/codex) | Running both agent CLIs on local models |
+
 ## Optimize Ollama for Your Hardware
 
 Ollama's defaults are conservative. On machines with lots of memory, set these to actually use the hardware you paid for:
