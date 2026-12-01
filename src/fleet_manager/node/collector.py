@@ -242,8 +242,8 @@ def _runner_num_parallel() -> int:
     exceptions are handled router-side (``decode_parallelism_for``).
 
     **Only a value above 1 is evidence.**  Ollama forces serial models
-    (embedders, ``OLLAMA_SERIAL_FAMILIES``) to ``-np 1`` whatever is
-    configured, and the command line names only a blob, not the model, so a
+    (embedders, and before 0.40.15 ``OLLAMA_SERIAL_FAMILIES``) to ``-np 1``
+    whatever is configured, and the command line names only a blob, not the model, so a
     runner at 1 cannot tell "configured 1" from "forced 1".  A node whose only
     resident was an embedder read as 1 while configured for 4.  0 when no
     runner shows more than 1 (nothing loaded, only serial models, or a

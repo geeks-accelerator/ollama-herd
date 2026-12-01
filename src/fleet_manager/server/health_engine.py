@@ -2651,6 +2651,25 @@ class HealthEngine:
             waited = waits.get("waited", 0)
             if waited < self._PARALLELISM_WAITED_MIN:
                 continue
+            from fleet_manager.server.serializers import (
+                OLLAMA_MLX_PARALLEL_SINCE,
+                ollama_version_of,
+            )
+
+            version = ollama_version_of(node)
+            mlx_models = any(
+                getattr(m, "format", "") == "safetensors"
+                for m in (node.ollama.models_available_meta or {}).values()
+                if m is not None
+            )
+            mlx_note = (
+                " On Ollama 0.40.17 or later the MLX engine picks its own slot count "
+                "(up to 8) when OLLAMA_NUM_PARALLEL is unset, and herd cannot read "
+                "that choice, so its MLX models get one request at a time from herd "
+                "until the value is set explicitly."
+                if mlx_models and version is not None and version >= OLLAMA_MLX_PARALLEL_SINCE
+                else ""
+            )
             recs.append(
                 Recommendation(
                     check_id="parallelism_unknown",
@@ -2661,7 +2680,7 @@ class HealthEngine:
                         f"{node.node_id} waited a second or more in herd's queue. herd "
                         "sends this node one request at a time because it reports no "
                         "OLLAMA_NUM_PARALLEL, so herd assumes Ollama's default of 1. "
-                        "If Ollama here is set to more, herd cannot see where."
+                        "If Ollama here is set to more, herd cannot see where." + mlx_note
                     ),
                     fix=(
                         "Raise Ollama's parallelism if the machine has memory for it: "

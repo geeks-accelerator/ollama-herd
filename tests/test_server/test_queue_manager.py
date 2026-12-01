@@ -1518,3 +1518,95 @@ async def test_queue_info_carries_the_streamed_chunk_count():
     for _ in range(3):
         qm.progress(entry)
     assert qm.get_queue_info()["m1:phi4:14b"]["streamed_chunks"] == 3
+
+
+# ---------------------------------------------------------------------------
+# Ollama changed these rules: 0.40.15 dropped the serial-family list, 0.40.17
+# made the MLX runner parallel (read from Ollama's source, 2026-12-01)
+# ---------------------------------------------------------------------------
+
+
+def _versioned_node(version: str, meta: dict, num_parallel: int = 4):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        ollama=SimpleNamespace(
+            num_parallel=num_parallel, models_available_meta=meta, version=version
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [("", 1), ("0.0.0", 1), ("0.40.14", 1), ("0.40.15", 4), ("0.40.19", 4), ("0.41.0-rc1", 4)],
+)
+def test_serial_families_follow_the_setting_from_0_40_15(version, expected):
+    from fleet_manager.models.node import ModelTagMeta
+    from fleet_manager.server.serializers import decode_parallelism_for
+
+    node = _versioned_node(version, {"qwen3-vl:32b": ModelTagMeta(family="qwen3vl", format="gguf")})
+    assert decode_parallelism_for(node, "qwen3-vl:32b") == expected
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [("", 1), ("0.40.16", 1), ("0.40.17", 4), ("0.40.19", 4)],
+)
+def test_mlx_models_follow_the_setting_from_0_40_17(version, expected):
+    from fleet_manager.models.node import ModelTagMeta
+    from fleet_manager.server.serializers import decode_parallelism_for
+
+    node = _versioned_node(version, {"qwen3.8:27b-mlx": ModelTagMeta(format="safetensors")})
+    assert decode_parallelism_for(node, "qwen3.8:27b-mlx") == expected
+
+
+def test_mlx_with_nothing_configured_stays_at_one():
+    """Unset, Ollama's MLX engine picks 1-8 itself and only logs it, without the
+    model's name. herd keeps Ollama's documented 1: under-dispatch, never over."""
+    from fleet_manager.models.node import ModelTagMeta
+    from fleet_manager.server.serializers import decode_parallelism_for
+
+    node = _versioned_node(
+        "0.40.19", {"m-mlx:latest": ModelTagMeta(format="safetensors")}, num_parallel=0
+    )
+    assert decode_parallelism_for(node, "m-mlx") == 1
+
+
+def test_embedders_batch_on_mlx_from_0_40_17_but_not_on_llama_cpp():
+    from fleet_manager.models.node import ModelTagMeta
+    from fleet_manager.server.serializers import decode_parallelism_for
+
+    meta = {
+        "gguf-embed:latest": ModelTagMeta(format="gguf", capabilities=["embedding"]),
+        "mlx-embed:latest": ModelTagMeta(format="safetensors", capabilities=["embedding"]),
+    }
+    new, old = _versioned_node("0.40.17", meta), _versioned_node("0.40.16", meta)
+    assert decode_parallelism_for(new, "gguf-embed") == 1
+    assert decode_parallelism_for(new, "mlx-embed") == 4
+    assert decode_parallelism_for(old, "mlx-embed") == 1
+
+
+def test_reference_mac_on_a_current_ollama():
+    """The 0.35.0 metadata from the reference Mac, as a 0.40.19 Ollama treats it."""
+    from fleet_manager.models.node import ModelTagMeta
+    from fleet_manager.server.serializers import decode_parallelism_for
+
+    node = _versioned_node(
+        "0.40.19",
+        {
+            "qwen3.8:27b-mlx": ModelTagMeta(
+                format="safetensors", capabilities=["completion", "vision"]
+            ),
+            "nimble:latest": ModelTagMeta(
+                format="gguf",
+                family="qwen35",
+                capabilities=["decision", "tools", "thinking", "completion"],
+            ),
+            "nomic-embed-text:latest": ModelTagMeta(
+                format="gguf", family="nomic-bert", capabilities=["embedding"]
+            ),
+        },
+    )
+    assert decode_parallelism_for(node, "qwen3.8:27b-mlx") == 4
+    assert decode_parallelism_for(node, "nimble") == 4
+    assert decode_parallelism_for(node, "nomic-embed-text") == 1

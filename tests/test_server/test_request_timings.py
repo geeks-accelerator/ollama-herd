@@ -147,6 +147,23 @@ class TestParallelismUnknownCheck:
         )
         assert recs == []
 
+    def test_names_the_mlx_engine_on_a_current_ollama(self):
+        from fleet_manager.models.node import ModelTagMeta
+        from fleet_manager.server.health_engine import HealthEngine
+
+        node = self._node(0)
+        node.ollama.models_available_meta = {"m-mlx:latest": ModelTagMeta(format="safetensors")}
+        node.ollama.version = "0.40.17"
+        [rec] = HealthEngine()._check_parallelism_unknown(
+            {"n1": {"requests": 40, "waited": 12}}, [node]
+        )
+        assert "MLX engine picks its own slot count" in rec.description
+        node.ollama.version = "0.40.16"
+        [rec] = HealthEngine()._check_parallelism_unknown(
+            {"n1": {"requests": 40, "waited": 12}}, [node]
+        )
+        assert "MLX" not in rec.description
+
     def test_quiet_without_queueing(self):
         from fleet_manager.server.health_engine import HealthEngine
 

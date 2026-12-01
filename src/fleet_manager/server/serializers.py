@@ -8,6 +8,8 @@ this is the single serializer so new fields (``models_loaded_count``,
 
 from __future__ import annotations
 
+import re
+
 from fleet_manager.models.request import normalize_model_name
 from fleet_manager.server.mlx_proxy import is_mlx_model, strip_mlx_prefix
 
@@ -36,8 +38,10 @@ OLLAMA_DEFAULT_NUM_PARALLEL = 1
 # Architectures Ollama refuses to run with num_parallel > 1, whatever
 # OLLAMA_NUM_PARALLEL says — ollama server/sched.go load(): "Some architectures
 # are not safe with num_parallel > 1" (it logs a warning herd never sees).
-# Read from ollama main 2026-10-02.  Re-check on every Ollama upgrade, like the
-# two constants above: a family missing here means herd over-dispatches to it.
+# Read from ollama main 2026-10-02.  **Removed in Ollama 0.40.15**: from then on
+# sched.go gives these families the configured parallelism like any other model
+# (its sched_parallel_test.go asserts it), so the list applies only to older
+# Ollamas -- see OLLAMA_FAMILIES_PARALLEL_SINCE.
 OLLAMA_SERIAL_FAMILIES = frozenset(
     {
         "mllama",
@@ -55,6 +59,38 @@ OLLAMA_SERIAL_FAMILIES = frozenset(
 )
 
 
+# Ollama releases that changed its per-model rules, read from its source on
+# 2026-12-01 (v0.40.14 through v0.40.19).  Re-check on every Ollama upgrade: a
+# rule herd keeps after Ollama drops it under-dispatches, one it misses
+# over-dispatches.
+#
+# 0.40.15: sched.go no longer forces OLLAMA_SERIAL_FAMILIES to one slot.
+OLLAMA_FAMILIES_PARALLEL_SINCE = (0, 40, 15)
+# 0.40.17: the MLX runner stops being a serial loop.  It takes
+# OLLAMA_NUM_PARALLEL when set, and when unset picks 1, 2, 4 or 8 itself from
+# free GPU memory (mlxrunner/parallel.go) -- a value it only logs, without the
+# model's name, so herd cannot see it.  sched.go also lets MLX batch
+# non-completion models; llama.cpp embedders stay at one slot.
+OLLAMA_MLX_PARALLEL_SINCE = (0, 40, 17)
+
+_VERSION_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)")
+
+
+def ollama_version_of(node) -> tuple[int, int, int] | None:
+    """The node's Ollama version as a tuple, or None when unknown.
+
+    Unknown covers an older agent (no version reported), an unreachable Ollama,
+    and a source build, which reports 0.0.0.  Callers treat unknown as "before
+    any change", so missing data reproduces the old behavior exactly.
+    """
+    ollama = getattr(node, "ollama", None) if node is not None else None
+    m = _VERSION_RE.match((getattr(ollama, "version", "") or "").strip())
+    if not m:
+        return None
+    version = tuple(int(x) for x in m.groups())
+    return None if version == (0, 0, 0) else version
+
+
 def decode_parallelism_for(node, model: str | None = None) -> int:
     """How many requests this node's Ollama will actually decode at once.
 
@@ -69,18 +105,24 @@ def decode_parallelism_for(node, model: str | None = None) -> int:
     not the hardware.
 
     Ollama decides this per *model*, so pass ``model`` when there is one.  It
-    serves one request at a time — regardless of ``OLLAMA_NUM_PARALLEL`` — for:
+    serves one request at a time, regardless of ``OLLAMA_NUM_PARALLEL``, for:
 
-    * MLX-run models.  Ollama's ``IsMLX()`` is exactly ``format ==
-      "safetensors"``, and its MLX runner (``mlxrunner/runner.go``) is a single
-      loop that runs each request to completion before taking the next.
-      Ollama 0.40 makes MLX the default on Apple Silicon.
-    * ``OLLAMA_SERIAL_FAMILIES`` — forced to 1 in ``sched.go``.
-    * Non-completion models (embedders) — ``sched.go`` again.
+    * MLX-run models, before 0.40.17.  Ollama's ``IsMLX()`` is exactly
+      ``format == "safetensors"``, and its MLX runner was a single loop that
+      ran each request to completion.  Ollama 0.40 makes MLX the default on
+      Apple Silicon.  From 0.40.17 an MLX model gets the node's value like any
+      other; with nothing configured that is 1, while Ollama may pick up to 8
+      itself (``OLLAMA_MLX_PARALLEL_SINCE``), so herd under-dispatches until
+      the operator sets ``OLLAMA_NUM_PARALLEL``.  Never over-dispatches.
+    * ``OLLAMA_SERIAL_FAMILIES``, before 0.40.15 (forced to 1 in ``sched.go``).
+    * Non-completion models (embedders) on llama.cpp, any version; on MLX only
+      before 0.40.17 (``sched.go`` again).
 
-    Each check uses what the node's Ollama *reports* in ``/api/tags``.  A
-    model with no metadata (older agent, ``mlx:`` model) gets the node-level
-    value exactly as before, so missing data can't throttle anything.
+    Each check uses what the node's Ollama *reports*: model metadata from
+    ``/api/tags``, its version from ``/api/version``.  A model with no metadata
+    (older agent, ``mlx:`` model) gets the node-level value exactly as before,
+    so missing data can't throttle anything; an unknown version applies every
+    rule, as herd did before the version mattered.
     """
     ollama = getattr(node, "ollama", None) if node is not None else None
     reported = getattr(ollama, "num_parallel", 0) or 0
@@ -90,16 +132,21 @@ def decode_parallelism_for(node, model: str | None = None) -> int:
     meta = _model_meta(node, model)
     if meta is None:
         return node_limit
+    version = ollama_version_of(node)
+    mlx = meta.format == "safetensors"
+    mlx_parallel = version is not None and version >= OLLAMA_MLX_PARALLEL_SINCE
+    families_parallel = version is not None and version >= OLLAMA_FAMILIES_PARALLEL_SINCE
+    # sched.go's ``!completion`` rule, in the only form that is safe to read
+    # from /api/tags: a positively reported embedder that doesn't also report
+    # completion.  NOT "decision" -- decision models report completion too
+    # (nimble: decision, tools, thinking, completion), so sched.go doesn't force
+    # them; nimble was serial via its qwen35 family.  And never a bare missing
+    # "completion": see model_has_capability.
+    embedder = "embedding" in meta.capabilities and "completion" not in meta.capabilities
     if (
-        meta.format == "safetensors"
-        or meta.family in OLLAMA_SERIAL_FAMILIES
-        # sched.go's ``!completion`` rule, in the only form that is safe to read
-        # from /api/tags: a positively reported embedder that doesn't also
-        # report completion.  NOT "decision" — decision models report
-        # completion too (nimble: decision, tools, thinking, completion), so
-        # sched.go doesn't force them; nimble is serial via its qwen35 family.
-        # And never a bare missing "completion": see model_has_capability.
-        or ("embedding" in meta.capabilities and "completion" not in meta.capabilities)
+        (mlx and not mlx_parallel)
+        or (meta.family in OLLAMA_SERIAL_FAMILIES and not families_parallel)
+        or (embedder and not (mlx and mlx_parallel))
     ):
         return 1
     return node_limit

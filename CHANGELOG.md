@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Herd follows Ollama 0.40.15's and 0.40.17's parallelism rules.** Herd sends a node only as many
+  requests for a model as its Ollama decodes at once, and held every MLX model (and embedders,
+  Qwen 3.5, Qwen3-VL and eight other architectures) to one. Ollama dropped the architecture list in
+  0.40.15, and in 0.40.17 its MLX engine started serving several requests at once, so on a current
+  Ollama herd sent Macs fewer requests than they could take. The rules now depend on the node's
+  reported Ollama version: from 0.40.15 those architectures get `OLLAMA_NUM_PARALLEL`, and from
+  0.40.17 so do MLX models, MLX embedders included (llama.cpp embedders still get one). With the
+  variable unset, Ollama's MLX engine picks 1 to 8 slots itself and logs the choice without the
+  model's name, so herd still sends those models one at a time: set `OLLAMA_NUM_PARALLEL` on the
+  Mac to let herd use more. The `parallelism_unknown` health check now says so. A node that does
+  not report its Ollama version keeps the old rules.
+
 ## [0.12.14] - 2026-11-30
 
 ### Fixed
