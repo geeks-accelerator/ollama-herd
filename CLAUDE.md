@@ -27,7 +27,7 @@ uv run ruff format src/          # format
 
 ## Release to PyPI
 
-**IMPORTANT: Never publish without running locally first.** AI agents: do NOT publish unless the user explicitly says "publish."
+**IMPORTANT: Never publish without running locally first.** AI agents: do NOT publish unless the user explicitly says "publish." `.claude/settings.json` (local, gitignored) makes `uv publish`, `gh release create` and pushing a tag ask for confirmation every time.
 
 ### Release checklist
 
@@ -44,7 +44,7 @@ uv run ruff format src/          # format
 
 8. `rm -rf dist/ && uv build` — produces wheel + sdist
 9. Capture the sdist sha256 (needed for the Homebrew bump): `shasum -a 256 dist/ollama_herd-X.Y.Z.tar.gz`
-10. `uv publish --username __token__ --password "$(python3 -c "import configparser; c=configparser.ConfigParser(); c.read('$HOME/.pypirc'); print(c['pypi']['password'])")"`
+10. `UV_PUBLISH_TOKEN="$(python3 -c "import configparser; c=configparser.ConfigParser(); c.read('$HOME/.pypirc'); print(c['pypi']['password'])")" uv publish` (the token goes in through the environment, never as an argument, where `ps` and transcripts can see it)
 11. Wait for PyPI cache to update (~1 min) — verify: `curl -s https://pypi.org/pypi/ollama-herd/json | python3 -c "import json,sys; print(json.load(sys.stdin)['info']['version'])"` returns the new version
 12. **Tag the release and create a GitHub release** (this is what makes the GitHub page show the new version):
     ```bash
