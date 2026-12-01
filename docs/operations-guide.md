@@ -363,6 +363,18 @@ Measured on an M3 Ultra (glm-4.7-flash, idle, ~1.5K prompt): aggregate throughpu
 
 The node reports its own `OLLAMA_NUM_PARALLEL` in the heartbeat. Unreported falls back to **1** — Ollama's documented default since auto-selection was removed — deliberately conservative, since guessing high recreates the invisible queue this cap exists to prevent.
 
+**Per model, by Ollama version.** Ollama overrides the setting for some models, and those rules changed in 0.40.15 and 0.40.17. The router applies the rules of the Ollama version each node reports (`decode_parallelism_for` in `server/serializers.py`):
+
+| Model | Ollama before 0.40.15 | 0.40.15 – 0.40.16 | 0.40.17 and later |
+|---|---|---|---|
+| llama.cpp model | `OLLAMA_NUM_PARALLEL` | `OLLAMA_NUM_PARALLEL` | `OLLAMA_NUM_PARALLEL` |
+| Qwen 3.5, Qwen3-VL, mllama, lfm2, nemotron_h and the rest of `OLLAMA_SERIAL_FAMILIES` | 1 | `OLLAMA_NUM_PARALLEL` | `OLLAMA_NUM_PARALLEL` |
+| MLX model (`format: safetensors`) | 1 | 1 | `OLLAMA_NUM_PARALLEL` |
+| Embedder on llama.cpp | 1 | 1 | 1 |
+| Embedder on MLX | 1 | 1 | `OLLAMA_NUM_PARALLEL` |
+
+A node that reports no version (an older agent, or a source build reporting 0.0.0) gets the left-hand column, the rules herd used before the version mattered. **On 0.40.17+, set `OLLAMA_NUM_PARALLEL` on a Mac explicitly.** Unset, Ollama's MLX engine picks 1, 2, 4 or 8 slots itself from free GPU memory, but it only logs that choice, without the model's name, so herd cannot read it and sends those models one request at a time. The `parallelism_unknown` health check says so when requests queue on such a node.
+
 > **macOS gotcha.** `OLLAMA_NUM_PARALLEL` is conventionally set with `launchctl setenv`, which puts nothing in any shell's environment — so a node agent started from a shell can't see it. The collector falls back to `launchctl getenv` on macOS, but if you're reading `num_parallel: 0` in `/fleet/status`, that's why, and the cap will be conservatively 1.
 
 Concurrency is recalculated each time work is enqueued, so it adapts as memory conditions change.

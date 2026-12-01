@@ -17,7 +17,11 @@ Windows, then restart Ollama. herd-node reads `OLLAMA_NUM_PARALLEL` and
 `OLLAMA_NUM_PARALLEL` from the `-np` Ollama started each loaded model's runner with,
 which wins. The router sends each node at most that many requests per model at once,
 so a value herd cannot see means one at a time: the `parallelism_unknown` health check
-says when that is happening. **A herd-node in a container** sees neither the host's
+says when that is happening. Ollama overrides the setting for some models, by version
+(MLX models are parallel only from Ollama 0.40.17; see "Capped at what the backend will
+actually decode" in the operations guide), and herd follows the node's reported version.
+On a Mac with Ollama 0.40.17+, set the variable explicitly: unset, the MLX engine picks
+its own slot count, which herd cannot see. **A herd-node in a container** sees neither the host's
 services nor its processes: pass `-e OLLAMA_NUM_PARALLEL=<the same value>` to it.
 
 | Variable | Recommended | Why |
