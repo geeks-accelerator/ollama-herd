@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Output logs no longer grow without limit.** The JSONL logs rotate daily, but the plain ones in
+  `~/.fleet-manager/logs` never did: launchd's `.out`/`.err` files (1.5 GB for one after eleven weeks)
+  and `mlx-server-<port>.log`. At startup and at each daily rotation, one over 50 MB is now emptied,
+  with its newest 50 MB kept in `<name>.1`. Output redirected anywhere else is left alone.
+- **`/api/embed-image` answers 400, not 500, to a body that is not a JSON object**, such as a multipart
+  file upload, and says what it expects.
+
 ## [0.12.15] - 2026-12-01
 
 ### Changed

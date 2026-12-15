@@ -81,8 +81,12 @@ async def embed_image(request: Request):
     # Use cached body from /api/embed redirect, or parse fresh
     body = getattr(request.state, "_parsed_body", None)
     if body is None:
-        body = await request.json()
-    model = body.get("model", "")
+        try:
+            body = await request.json()
+        except ValueError:  # not JSON, or not text at all (a multipart upload)
+            body = None
+    valid_body = isinstance(body, dict)
+    model = body.get("model", "") if valid_body else ""
 
     # Resolve model alias
     if model:
@@ -104,6 +108,11 @@ async def embed_image(request: Request):
             tags=list(_TAGS),
         )
         return JSONResponse(status_code=status_code, content={"error": reason})
+
+    if not valid_body:
+        return await reject(
+            400, "Request body must be a JSON object with 'images' as a list of base64 strings"
+        )
 
     if not settings.vision_embedding:
         return await reject(

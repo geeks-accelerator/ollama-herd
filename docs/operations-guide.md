@@ -6,7 +6,7 @@ How to run, monitor, debug, and tune Ollama Herd in production.
 
 ## Structured Logging (JSONL)
 
-Every log event is written as a single-line JSON object to `~/.fleet-manager/logs/`. Each process gets its own file — the router writes to `herd.jsonl`, the node writes to `herd-node.jsonl`. Both files rotate daily at midnight UTC with 30-day retention.
+Every log event is written as a single-line JSON object to `~/.fleet-manager/logs/`. Each process gets its own file — the router writes to `herd.jsonl`, the node writes to `herd-node.jsonl`. Both files rotate daily at midnight UTC with 30-day retention. Plain output logs in the same directory (launchd's `launchd-herd*.out`/`.err` and `mlx-server-<port>.log`) are checked at startup and at each rotation: one over 50 MB is emptied, and its newest 50 MB kept in `<name>.1`.
 
 **Why per-process files?** Pre-0.6.2 both processes wrote to the same `herd.jsonl` with two separate `TimedRotatingFileHandler` instances. At UTC midnight they raced — one would rename the file and the other would keep writing to the renamed inode via its still-open file descriptor for the rest of the file's life. The 2026-05-15 observation in `docs/observations.md` covers a real incident where this produced a 131 MB log on one day while peers stayed at 6 MB. Per-process files eliminate the race entirely; cross-process audits still work via glob (`~/.fleet-manager/logs/herd*.jsonl*`).
 

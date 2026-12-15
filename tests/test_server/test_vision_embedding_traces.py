@@ -204,3 +204,23 @@ class TestVisionTracesStayOutOfContextChecks:
             assert "nomic-embed-text" in models  # the query itself still works
         finally:
             await store.close()
+
+
+class TestBodyThatIsNotAJsonObject:
+    """A multipart upload reached ``json()`` as raw PNG bytes and answered 500."""
+
+    @pytest.mark.parametrize(
+        "send",
+        [
+            {"files": {"file": ("a.png", b"\x89PNG\r\n\x1a\n\xff", "image/png")}},
+            {"content": b"{not json"},
+            {"json": [IMAGE]},
+        ],
+        ids=["multipart", "malformed", "list"],
+    )
+    def test_is_a_400_that_says_what_to_send(self, app_client, send):
+        _with_vision_server(app_client)
+        resp = app_client.post("/api/embed-image", **send)
+        assert resp.status_code == 400
+        assert "JSON object" in resp.json()["error"]
+        assert _trace(app_client)["status"] == "rejected"

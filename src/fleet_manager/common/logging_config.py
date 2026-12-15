@@ -9,9 +9,21 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
 from datetime import UTC, datetime
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows: nothing there starts herd with a log file in logs/
+    fcntl = None
+
+logger = logging.getLogger(__name__)
+
+# A plain output log (launchd's .out/.err, mlx_lm.server's) is cut back once it
+# passes this, keeping this much of the newest output in ``<name>.1``.
+OUTPUT_LOG_MAX_BYTES = 50 * 1024 * 1024
 
 
 class JSONLFormatter(logging.Formatter):
@@ -32,6 +44,67 @@ class JSONLFormatter(logging.Formatter):
             if val is not None:
                 entry[key] = val
         return json.dumps(entry, default=str)
+
+
+def _cap_output_log(path: Path) -> None:
+    """Move the newest part of an oversized log to ``<name>.1`` and empty it.
+
+    Emptied in place, not renamed: the writer holds the file open (launchd
+    opened it, or it belongs to a child process) and would follow a rename.
+    Safe only when the writer appends.  Lines written during the copy are lost.
+    """
+    size = path.stat().st_size
+    if size <= OUTPUT_LOG_MAX_BYTES:
+        return
+    with open(path, "rb") as src, open(f"{path}.1", "wb") as dst:
+        src.seek(size - OUTPUT_LOG_MAX_BYTES)
+        src.readline()  # start on a whole line
+        shutil.copyfileobj(src, dst, 1024 * 1024)
+    os.truncate(path, 0)
+
+
+def _cap_output_logs(log_dir: Path, log_name: str) -> None:
+    """Cap this process's redirected stdout/stderr, and the node's MLX logs.
+
+    Only files in ``log_dir`` are touched, so output someone redirected
+    elsewhere stays theirs.
+    """
+    if fcntl is None:
+        return
+    own = []
+    for fd in (1, 2):
+        try:
+            if fcntl.fcntl(fd, fcntl.F_GETFL) & os.O_APPEND:
+                own.append(os.fstat(fd))
+        except OSError:  # closed
+            continue
+    for path in log_dir.iterdir():
+        try:
+            # MlxSupervisor opens these in append mode and never reopens them.
+            is_mlx = log_name == "herd-node" and path.match("mlx-server*.log")
+            if is_mlx or any(os.path.samestat(path.stat(), st) for st in own):
+                _cap_output_log(path)
+        except OSError as exc:
+            logger.warning(f"Could not cap {path}: {exc}")
+
+
+class _DailyLogHandler(TimedRotatingFileHandler):
+    """The JSONL log's daily rotation, which also caps the plain output logs."""
+
+    def __init__(self, log_dir: Path, log_name: str):
+        super().__init__(
+            str(log_dir / f"{log_name}.jsonl"),
+            when="midnight",
+            interval=1,
+            backupCount=30,
+            utc=True,
+        )
+        self._log_dir = log_dir
+        self._log_name = log_name
+
+    def doRollover(self) -> None:
+        super().doRollover()
+        _cap_output_logs(self._log_dir, self._log_name)
 
 
 def configure_console_logging(level: str) -> None:
@@ -89,17 +162,12 @@ def setup_logging(
 
     # --- JSONL file handler (daily rotation, keep 30 days) ---
     log_file = log_dir / f"{log_name}.jsonl"
-    file_handler = TimedRotatingFileHandler(
-        str(log_file),
-        when="midnight",
-        interval=1,
-        backupCount=30,
-        utc=True,
-    )
+    file_handler = _DailyLogHandler(log_dir, log_name)
     file_handler.suffix = "%Y-%m-%d"
     file_handler.setLevel(file_level)
     file_handler.setFormatter(JSONLFormatter())
     root.addHandler(file_handler)
+    _cap_output_logs(log_dir, log_name)
 
     # Console handler is typically set up by Rich/uvicorn already,
     # so we just ensure the level is correct
