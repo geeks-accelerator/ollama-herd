@@ -72,7 +72,7 @@ def start(
     # main server-start logic — let the subcommand handler run instead.
     if ctx.invoked_subcommand is not None:
         return
-    from fleet_manager.common.logging_config import configure_console_logging
+    from fleet_manager.common.logging_config import UVICORN_LOG_CONFIG, configure_console_logging
 
     configure_console_logging(log_level)
 
@@ -102,7 +102,13 @@ def start(
     typer.echo("  Logs (JSONL):  ~/.fleet-manager/logs/herd.jsonl")
 
     typer.echo("")
-    uvicorn.run(application, host=host, port=port, log_level=log_level.lower())
+    uvicorn.run(
+        application,
+        host=host,
+        port=port,
+        log_level=log_level.lower(),
+        log_config=UVICORN_LOG_CONFIG,
+    )
 
 
 # ---------------------------------------------------------------------------

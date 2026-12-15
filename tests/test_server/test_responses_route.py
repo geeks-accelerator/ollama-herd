@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from fleet_manager.models.config import ServerSettings
+from fleet_manager.server.json_body import InvalidJSONBody, invalid_json_body_response
 from fleet_manager.server.queue_manager import QueueManager
 from fleet_manager.server.registry import NodeRegistry
 from fleet_manager.server.routes import responses_compat
@@ -43,6 +44,7 @@ def _app(model_map: dict | None = None) -> FastAPI:
 
     app = FastAPI(lifespan=lifespan)
     app.include_router(responses_compat.router)
+    app.add_exception_handler(InvalidJSONBody, invalid_json_body_response)
     return app
 
 

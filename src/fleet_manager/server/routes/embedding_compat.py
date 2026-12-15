@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 
 from fleet_manager.common.errors import describe_exception
 from fleet_manager.server.fleet_headers import bind_request_id, fleet_headers
+from fleet_manager.server.json_body import InvalidJSONBody, read_json_body
 from fleet_manager.server.routes.routing import direct_proxy_tracer, record_routing_rejection
 
 logger = logging.getLogger(__name__)
@@ -79,14 +80,15 @@ async def embed_image(request: Request):
     request_id = bind_request_id(request)
 
     # Use cached body from /api/embed redirect, or parse fresh
+    invalid = ""
     body = getattr(request.state, "_parsed_body", None)
     if body is None:
         try:
-            body = await request.json()
-        except ValueError:  # not JSON, or not text at all (a multipart upload)
-            body = None
-    valid_body = isinstance(body, dict)
-    model = body.get("model", "") if valid_body else ""
+            body = await read_json_body(request)
+        except InvalidJSONBody as exc:
+            invalid = str(exc)
+            body = {}
+    model = body.get("model", "")
 
     # Resolve model alias
     if model:
@@ -109,10 +111,8 @@ async def embed_image(request: Request):
         )
         return JSONResponse(status_code=status_code, content={"error": reason})
 
-    if not valid_body:
-        return await reject(
-            400, "Request body must be a JSON object with 'images' as a list of base64 strings"
-        )
+    if invalid:
+        return await reject(400, f"{invalid}, with 'images' as a list of base64 strings")
 
     if not settings.vision_embedding:
         return await reject(

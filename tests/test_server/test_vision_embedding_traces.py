@@ -222,5 +222,5 @@ class TestBodyThatIsNotAJsonObject:
         _with_vision_server(app_client)
         resp = app_client.post("/api/embed-image", **send)
         assert resp.status_code == 400
-        assert "JSON object" in resp.json()["error"]
+        assert "'images' as a list of base64" in resp.json()["error"]
         assert _trace(app_client)["status"] == "rejected"

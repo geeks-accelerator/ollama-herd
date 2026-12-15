@@ -14,6 +14,8 @@ from datetime import UTC, datetime
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 
+from uvicorn.config import LOGGING_CONFIG
+
 try:
     import fcntl
 except ImportError:  # Windows: nothing there starts herd with a log file in logs/
@@ -24,6 +26,20 @@ logger = logging.getLogger(__name__)
 # A plain output log (launchd's .out/.err, mlx_lm.server's) is cut back once it
 # passes this, keeping this much of the newest output in ``<name>.1``.
 OUTPUT_LOG_MAX_BYTES = 50 * 1024 * 1024
+
+
+# uvicorn's default config gives its loggers their own stderr handler and stops
+# there, so an uncaught exception in a route (a 500) never reached the JSONL log.
+# Its own messages go to the root logger instead; the per-request access log
+# keeps its stdout handler, out of the JSONL.  Pass this to every uvicorn server:
+# uvicorn applies a log config when it starts, undoing any handler added earlier.
+UVICORN_LOG_CONFIG: dict = {
+    **LOGGING_CONFIG,
+    "loggers": {
+        **LOGGING_CONFIG["loggers"],
+        "uvicorn": {"handlers": [], "level": "INFO", "propagate": True},
+    },
+}
 
 
 class JSONLFormatter(logging.Formatter):

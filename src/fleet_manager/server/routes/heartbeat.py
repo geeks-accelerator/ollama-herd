@@ -8,6 +8,7 @@ from fastapi import APIRouter, Request
 from pydantic import ValidationError
 
 from fleet_manager.models.node import HeartbeatPayload
+from fleet_manager.server.json_body import read_json_body
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["heartbeat"])
@@ -16,7 +17,7 @@ router = APIRouter(tags=["heartbeat"])
 @router.post("/heartbeat")
 async def receive_heartbeat(request: Request):
     """Process a node heartbeat or drain signal."""
-    body = await request.json()
+    body = await read_json_body(request)
 
     # Handle drain signal
     if body.get("draining"):

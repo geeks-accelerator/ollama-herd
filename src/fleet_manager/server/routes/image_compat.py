@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, Response
 
 from fleet_manager.models.request import InferenceRequest, QueueEntry, RequestFormat
 from fleet_manager.server.fleet_headers import bind_request_id, fleet_headers
+from fleet_manager.server.json_body import read_json_body
 from fleet_manager.server.model_knowledge import is_image_model
 from fleet_manager.server.routes.routing import CLIENT_GONE_STATUS, dispatched_stream, extract_tags
 
@@ -128,7 +129,7 @@ async def generate_image(request: Request):
             },
         )
 
-    body = await request.json()
+    body = await read_json_body(request)
     model = body.get("model", "")
     prompt = body.get("prompt", "")
 

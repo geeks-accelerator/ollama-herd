@@ -32,6 +32,7 @@ from fleet_manager.server.anthropic_autoroute import resolve_model
 from fleet_manager.server.fleet_headers import (
     bind_request_id,
 )
+from fleet_manager.server.json_body import read_json_body
 from fleet_manager.server.mlx_proxy import is_mlx_model
 from fleet_manager.server.queue_manager import ClientConcurrencyExceeded
 from fleet_manager.server.responses_translator import (
@@ -75,12 +76,7 @@ def _error(status: int, message: str, etype: str = "invalid_request_error") -> J
 async def responses(request: Request):
     """Serve a Codex (Responses API) request from the local fleet."""
     t_start = time.time()
-    try:
-        body = await request.json()
-    except Exception:  # noqa: BLE001 — malformed body is a client error
-        return _error(400, "Invalid JSON body")
-    if not isinstance(body, dict):
-        return _error(400, "Request body must be a JSON object")
+    body = await read_json_body(request)
 
     requested_model = body.get("model") or ""
     stream = bool(body.get("stream", False))

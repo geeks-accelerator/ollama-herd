@@ -36,7 +36,7 @@ all three.** Re-triage before planning work off this list.
 
 ## Correctness
 
-### An uncaught exception in the router never reaches `herd.jsonl` `OPEN` (found 2026-12-15)
+### An uncaught exception in the router never reaches `herd.jsonl` `FIXED` (found 2026-12-15)
 
 **Severity:** medium. It answers a 500, and the soak check (`grep '"level": "ERROR"' herd.jsonl`) and
 anything else reading the JSONL log see nothing.
@@ -47,10 +47,10 @@ root logger that owns the JSONL handler, so it lands only on stderr: `launchd-he
 `herd.jsonl`. The 29 older ones are upstream read errors, timeouts and 400s near the start of the file; the
 last five were deliberate bad requests, so recent "zero errors" soaks were right, but by luck.
 
-**Proposed fix:** send `uvicorn.error` through the JSONL handler too. Until then a soak check should also
-run `grep -c "Exception in ASGI application" ~/.fleet-manager/logs/launchd-herd.err`.
+**Fixed 2026-12-15:** `UVICORN_LOG_CONFIG` (`common/logging_config.py`) sends uvicorn's own messages to the
+root logger, and is passed to the router's and the node's uvicorn servers. Access lines stay on stdout.
 
-### A body that is not JSON answers 500 on most routes `OPEN` (found 2026-12-15)
+### A body that is not JSON answers 500 on most routes `FIXED` (found 2026-12-15)
 
 **Severity:** low. `/api/embed-image` is fixed; the same bare `await request.json()` remains in `/api/chat`,
 `/api/generate`, `/api/embed` and `/v1/chat/completions` (each confirmed live with `-d '{bad'`), and by
@@ -58,8 +58,8 @@ reading in `/api/embeddings`, `/api/pull`, `/api/generate-image`, `/v1/images/ge
 and the dashboard's POST routes. `/v1/messages` catches only `JSONDecodeError`, so a non-UTF-8 body still
 gets through.
 
-**Proposed fix:** one shared body reader that raises a 400 in the caller's own error format, used by every
-route, replacing the five hand-written versions.
+**Fixed 2026-12-15:** every route reads its body through `server/json_body.read_json_body`, and one handler
+answers in the caller's error format. A test fails if a route calls `request.json()` itself.
 
 ### GPU detection counts cards the node's Ollama cannot use `PARTIAL` (found 2026-11-30, issue #9)
 

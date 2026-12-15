@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fleet_manager.common.discovery import FleetServiceAdvertiser
 from fleet_manager.common.logging_config import setup_logging
 from fleet_manager.models.config import ServerSettings
+from fleet_manager.server.json_body import InvalidJSONBody, invalid_json_body_response
 from fleet_manager.server.latency_store import LatencyStore
 from fleet_manager.server.mlx_proxy import MlxProxy
 from fleet_manager.server.offline_alert import OfflineAlerter
@@ -365,6 +366,7 @@ def create_app(settings: ServerSettings | None = None) -> FastAPI:
     app.include_router(embedding_compat.router)
     app.include_router(fleet.router)
     app.include_router(dashboard.router)
+    app.add_exception_handler(InvalidJSONBody, invalid_json_body_response)
 
     @app.get("/")
     async def root():

@@ -27,6 +27,7 @@ from fleet_manager.server.fleet_headers import (
     fleet_headers,
     usage_with_cached_tokens,
 )
+from fleet_manager.server.json_body import read_json_body
 from fleet_manager.server.mlx_proxy import (
     MlxModelMissingError,
     MlxQueueFullError,
@@ -334,7 +335,7 @@ async def _serve_openai_via_mlx(
 @router.post("/v1/chat/completions")
 async def chat_completions(request: Request):
     """OpenAI-compatible chat completions with streaming support."""
-    body = await request.json()
+    body = await read_json_body(request)
     model = body.get("model", "")
     if not model:
         return JSONResponse(
@@ -648,7 +649,7 @@ async def openai_images_generations(request: Request):
     Wraps the fleet's /api/generate-image and returns the response
     in OpenAI's image API format (base64 JSON or raw PNG).
     """
-    body = await request.json()
+    body = await read_json_body(request)
     model = body.get("model", "")
     prompt = body.get("prompt", "")
     if not model:
@@ -747,12 +748,7 @@ async def rerank(request: Request):
     relevance_score is 0..1.  Validation, limits and the default model
     (ms-marco-minilm-l-6-v2) live on the node; its 4xx pass through.
     """
-    try:
-        body = await request.json()
-    except (json.JSONDecodeError, ValueError):
-        return JSONResponse(status_code=400, content={"error": "invalid JSON body"})
-    if not isinstance(body, dict):
-        return JSONResponse(status_code=400, content={"error": "invalid JSON body"})
+    body = await read_json_body(request)
     model = str(body.get("model") or DEFAULT_RERANK_MODEL).lower().strip()
     return await proxy_to_native_text_server(
         request,
@@ -778,12 +774,7 @@ async def openai_embeddings(request: Request):
     that returns a different width is reported as 400 rather than silently
     handing back vectors of the wrong size.
     """
-    try:
-        body = await request.json()
-    except (json.JSONDecodeError, ValueError):
-        return _openai_error(400, "request body must be valid JSON", "invalid_request_error")
-    if not isinstance(body, dict):
-        return _openai_error(400, "request body must be a JSON object", "invalid_request_error")
+    body = await read_json_body(request)
 
     model = body.get("model") or ""
     if not isinstance(model, str) or not model:

@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from fleet_manager.models.config import ServerSettings
+from fleet_manager.server.json_body import InvalidJSONBody, invalid_json_body_response
 from fleet_manager.server.latency_store import LatencyStore
 from fleet_manager.server.queue_manager import QueueManager
 from fleet_manager.server.registry import NodeRegistry
@@ -143,6 +144,7 @@ def create_test_app(tmp_path=None) -> FastAPI:
     app.include_router(responses_compat.router)
     app.include_router(fleet.router)
     app.include_router(dashboard.router)
+    app.add_exception_handler(InvalidJSONBody, invalid_json_body_response)
 
     from fleet_manager.server.fleet_headers import install_request_id_header
 

@@ -9,6 +9,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from fleet_manager.models.node import NodeStatus
+from fleet_manager.server.json_body import read_json_body
 from fleet_manager.server.serializers import (
     OLLAMA_HOT_MODEL_CAP,
     hot_model_cap_for,
@@ -208,7 +209,7 @@ async def fleet_pin(request: Request):
         _wait_until_resident,
     )
 
-    body = await request.json()
+    body = await read_json_body(request)
     model = (body.get("model") or "").strip()
     node_id = (body.get("node_id") or "").strip() or None
     wait = bool(body.get("wait", False))

@@ -25,6 +25,7 @@ from fleet_manager.server.fleet_headers import (
     bind_request_id,
     fleet_headers,
 )
+from fleet_manager.server.json_body import read_json_body
 from fleet_manager.server.model_knowledge import is_image_model
 from fleet_manager.server.queue_manager import ClientConcurrencyExceeded
 from fleet_manager.server.routes.routing import (
@@ -85,7 +86,7 @@ def _stream_meta_headers(proxy, inference_req: InferenceRequest) -> dict[str, st
 @router.post("/api/chat")
 async def ollama_chat(request: Request):
     """Ollama-compatible chat endpoint. Routes to best available node."""
-    body = await request.json()
+    body = await read_json_body(request)
     model = body.get("model", "")
     if not model:
         return JSONResponse(status_code=400, content={"error": "model is required"})
@@ -110,7 +111,7 @@ async def ollama_chat(request: Request):
 @router.post("/api/generate")
 async def ollama_generate(request: Request):
     """Ollama-compatible generate endpoint."""
-    body = await request.json()
+    body = await read_json_body(request)
     model = body.get("model", "")
     if not model:
         return JSONResponse(status_code=400, content={"error": "model is required"})
@@ -537,12 +538,7 @@ async def ollama_show(request: Request):
     model (loaded nodes first, falling through on error); MLX, image and
     vision-embedding models get a synthesized minimal response.
     """
-    try:
-        body = await request.json()
-    except (json.JSONDecodeError, ValueError):
-        return JSONResponse(status_code=400, content={"error": "invalid JSON body"})
-    if not isinstance(body, dict):
-        return JSONResponse(status_code=400, content={"error": "invalid JSON body"})
+    body = await read_json_body(request)
     # "model" is current Ollama; "name" is the legacy field older clients send.
     model = str(body.get("model") or body.get("name") or "").strip()
     if not model:
@@ -623,7 +619,7 @@ async def ollama_pull(request: Request):
     Auto-selects the best node if node_id is not provided.
     For non-Ollama models (mflux, DiffusionKit, MLX), returns install instructions.
     """
-    body = await request.json()
+    body = await read_json_body(request)
     model = body.get("name", body.get("model", "")).strip()
     if not model:
         return JSONResponse(
@@ -741,7 +737,7 @@ async def ollama_embed(request: Request):
     Vision embedding models (clip, dinov2, siglip) are routed to the vision
     embedding service instead of Ollama.
     """
-    body = await request.json()
+    body = await read_json_body(request)
     return await dispatch_embed(request, body)
 
 
@@ -756,11 +752,7 @@ async def ollama_embeddings_legacy(request: Request):
     ``ollama-python`` ``embeddings()``, LangChain's legacy ``OllamaEmbeddings``)
     indexed nothing.  See docs/plans/silent-failures-2026-11.md, issue 1.
     """
-    body = await request.json()
-    if not isinstance(body, dict):
-        return JSONResponse(
-            status_code=400, content={"error": "request body must be a JSON object"}
-        )
+    body = await read_json_body(request)
     prompt = body.get("prompt")
     if not isinstance(prompt, str) or not prompt:
         return JSONResponse(

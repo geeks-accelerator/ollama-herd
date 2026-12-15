@@ -15,8 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `~/.fleet-manager/logs` never did: launchd's `.out`/`.err` files (1.5 GB for one after eleven weeks)
   and `mlx-server-<port>.log`. At startup and at each daily rotation, one over 50 MB is now emptied,
   with its newest 50 MB kept in `<name>.1`. Output redirected anywhere else is left alone.
-- **`/api/embed-image` answers 400, not 500, to a body that is not a JSON object**, such as a multipart
-  file upload, and says what it expects.
+- **A request body that is not a JSON object gets a 400, not a 500, on every route**, in the error format
+  of the API the client called. Most routes let the decode error escape, so malformed JSON or a multipart
+  file upload looked like a herd fault. `/api/embed-image` also says it wants base64 images.
+- **An uncaught exception in the router or a node's embedding or image server is in the JSONL log.** uvicorn
+  kept these on stderr only, so a 500 left nothing in `herd.jsonl` and a log check for errors read clean.
 
 ## [0.12.15] - 2026-12-01
 

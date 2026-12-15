@@ -34,6 +34,7 @@ from fleet_manager.node.text_embedding_models import (
     is_text_embedding_model,
 )
 from fleet_manager.server.fleet_headers import bind_request_id, fleet_headers
+from fleet_manager.server.json_body import read_json_body
 from fleet_manager.server.routes.routing import (
     EMBEDDING_COUNT_MISMATCH,
     direct_proxy_tracer,
@@ -392,6 +393,6 @@ async def embed_text(request: Request):
     # Use cached body from /api/embed redirect, or parse fresh
     body = getattr(request.state, "_parsed_body", None)
     if body is None:
-        body = await request.json()
+        body = await read_json_body(request)
     model = body.get("model", "nomic-embed-text")
     return await proxy_to_native_text_server(request, model=model, body=body, kind=EMBED)

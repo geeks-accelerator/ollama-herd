@@ -11,6 +11,7 @@ import time
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 
+from fleet_manager.server.json_body import read_json_body
 from fleet_manager.server.model_knowledge import ModelType, model_type
 from fleet_manager.server.serializers import _model_meta
 
@@ -608,7 +609,7 @@ async def dashboard_tags_daily_data(
 @router.post("/dashboard/api/benchmarks")
 async def save_benchmark(request: Request):
     """Save benchmark results from the benchmark script."""
-    data = await request.json()
+    data = await read_json_body(request)
     trace_store = getattr(request.app.state, "trace_store", None)
     if not trace_store:
         return {"error": "trace store not available"}
@@ -631,7 +632,7 @@ async def start_benchmark(request: Request):
     """Start a benchmark run. Mode: 'default' or 'smart'."""
     from fleet_manager.server.benchmark_runner import BenchmarkRunner
 
-    body = await request.json()
+    body = await read_json_body(request)
     mode = body.get("mode", "default")
     duration = body.get("duration", 300)
     model_types = body.get("model_types", ["llm"])
@@ -1422,7 +1423,7 @@ async def dashboard_settings_data(request: Request):
 @router.post("/dashboard/api/settings")
 async def dashboard_settings_update(request: Request):
     """Update runtime-mutable settings (toggles only)."""
-    body = await request.json()
+    body = await read_json_body(request)
     settings = request.app.state.settings
 
     from fleet_manager.common.env_writer import set_env_var, unset_env_var
@@ -1590,7 +1591,7 @@ async def dashboard_transcription_stats():
 @router.post("/dashboard/api/pull")
 async def dashboard_pull_model(request: Request):
     """Pull a model onto a specific node via Ollama."""
-    body = await request.json()
+    body = await read_json_body(request)
     node_id = body["node_id"]
     model = body["model"]
     proxy = request.app.state.streaming_proxy
@@ -1601,7 +1602,7 @@ async def dashboard_pull_model(request: Request):
 @router.post("/dashboard/api/delete")
 async def dashboard_delete_model(request: Request):
     """Delete a model from a specific node via Ollama."""
-    body = await request.json()
+    body = await read_json_body(request)
     node_id = body["node_id"]
     model = body["model"]
     proxy = request.app.state.streaming_proxy
@@ -1726,7 +1727,7 @@ async def dashboard_pinned_models_set(request: Request):
     """
     from fleet_manager.server.model_knowledge import ModelCategory, classify_model
 
-    body = await request.json()
+    body = await read_json_body(request)
     node_id = body.get("node_id", "").strip()
     model = body.get("model", "").strip()
     pinned = bool(body.get("pinned", False))

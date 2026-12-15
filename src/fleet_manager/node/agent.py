@@ -16,6 +16,7 @@ import httpx
 import psutil
 
 from fleet_manager.common.discovery import FleetServiceDiscoverer
+from fleet_manager.common.logging_config import UVICORN_LOG_CONFIG
 from fleet_manager.common.ollama_client import OllamaClient
 from fleet_manager.common.system_metrics import get_local_ip
 from fleet_manager.models.config import NodeSettings
@@ -415,7 +416,13 @@ class NodeAgent:
             app = FastAPI(title="Herd Image Server")
             app.include_router(image_router)
 
-            config = uvicorn.Config(app, host="0.0.0.0", port=image_port, log_level="warning")
+            config = uvicorn.Config(
+                app,
+                host="0.0.0.0",
+                port=image_port,
+                log_level="warning",
+                log_config=UVICORN_LOG_CONFIG,
+            )
             server = uvicorn.Server(config)
             self._image_server_task = asyncio.create_task(server.serve())
             self._image_port = image_port
@@ -531,7 +538,13 @@ class NodeAgent:
             app = FastAPI(title="Herd Vision Embedding Server")
             app.include_router(embed_router)
 
-            config = uvicorn.Config(app, host="0.0.0.0", port=embedding_port, log_level="warning")
+            config = uvicorn.Config(
+                app,
+                host="0.0.0.0",
+                port=embedding_port,
+                log_level="warning",
+                log_config=UVICORN_LOG_CONFIG,
+            )
             server = uvicorn.Server(config)
             self._embedding_server_task = asyncio.create_task(server.serve(sockets=[sock]))
             self._embedding_port = embedding_port
@@ -585,7 +598,11 @@ class NodeAgent:
             app.include_router(te_router)
 
             config = uvicorn.Config(
-                app, host="0.0.0.0", port=text_embedding_port, log_level="warning"
+                app,
+                host="0.0.0.0",
+                port=text_embedding_port,
+                log_level="warning",
+                log_config=UVICORN_LOG_CONFIG,
             )
             server = uvicorn.Server(config)
             self._text_embedding_server_task = asyncio.create_task(server.serve(sockets=[sock]))

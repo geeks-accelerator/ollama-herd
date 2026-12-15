@@ -51,6 +51,7 @@ from fleet_manager.server.fleet_headers import (
     bind_request_id,
     fleet_headers,
 )
+from fleet_manager.server.json_body import read_json_body
 from fleet_manager.server.mlx_proxy import (
     MlxModelMissingError,
     MlxQueueFullError,
@@ -738,17 +739,7 @@ async def messages(
         return auth_err
 
     # Parse + validate
-    try:
-        raw = await request.json()
-    except json.JSONDecodeError as exc:
-        logger.warning(f"Anthropic 400: invalid JSON from {client_host}: {exc}")
-        return JSONResponse(
-            status_code=400,
-            content={
-                "type": "error",
-                "error": {"type": "invalid_request_error", "message": "Invalid JSON body"},
-            },
-        )
+    raw = await read_json_body(request)
     try:
         body = AnthropicMessagesRequest.model_validate(raw)
     except ValidationError as exc:
@@ -1273,17 +1264,7 @@ async def count_tokens(request: Request):
     Anthropic uses a different tokenizer in production but Claude Code only
     uses this for input budgeting, not billing.
     """
-    try:
-        raw = await request.json()
-    except json.JSONDecodeError:
-        logger.warning("Anthropic count_tokens 400: invalid JSON body")
-        return JSONResponse(
-            status_code=400,
-            content={
-                "type": "error",
-                "error": {"type": "invalid_request_error", "message": "Invalid JSON body"},
-            },
-        )
+    raw = await read_json_body(request)
     try:
         body = AnthropicMessagesRequest.model_validate(raw)
     except ValidationError as exc:
