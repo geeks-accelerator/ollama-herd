@@ -2812,6 +2812,18 @@ The watchdog detects stuck `/api/chat` and kills `ollama runner` processes via `
 
 ## External Dependencies
 
+### Pillow 13.0.0 advisory GHSA-rr9w-vmjp-9cg9 fails the release audit `OPEN` (found 2026-12-22)
+
+**Severity:** blocks the next release, not the fleet. `ImageMath` integer division or modulo can raise a
+hardware exception (Dependabot alert #4, CVE-2026-137940, medium). No patched Pillow exists yet. Herd never
+uses `ImageMath`: the vision server only opens and resizes JPEG/PNG/WebP (`embedding_server.ALLOWED_IMAGE_FORMATS`).
+But `./scripts/health.sh` fails its pip-audit step, which release step 4 requires to pass.
+
+**Decision (2026-12-23): wait.** Before the next release, check for a fixed Pillow
+(`uvx pip-audit -r <(uv export --all-extras --no-hashes --format requirements-txt)`). If one exists, raise the
+`[tool.uv]` override and the lock; if not and a release is needed, ask the owner before adding a documented,
+time-limited audit exception for this advisory only.
+
 ### pytest-httpx's `httpx==0.28.*` held the suite on an httpx users no longer get `OPEN` (2026-12-01)
 
 **Problem:** `pytest-httpx` 0.36.2, a dev dependency, declares `httpx==0.28.*`. `uv.lock`
