@@ -206,6 +206,10 @@ def serialize_node(node) -> dict:
         },
         "ollama_url": node.ollama_base_url,
         "agent_version": node.agent_version or None,
+        # Stopped on purpose (drained, or marked by an operator): status stays
+        # "offline" for routing, but nobody needs to be told.  Issue #11.
+        "stopped": node.stopped_at is not None,
+        "stopped_at": node.stopped_at,
     }
     if node.cpu:
         data["cpu"] = node.cpu.model_dump()

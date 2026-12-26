@@ -63,6 +63,28 @@ async def fleet_status(request: Request):
     }
 
 
+@router.post("/fleet/nodes/{node_id}/mark-stopped")
+async def mark_node_stopped(node_id: str, request: Request):
+    """Record that an offline node was stopped on purpose (issue #11).
+
+    It then raises no ``node_offline`` finding and the dashboard shows it as
+    stopped, until its next heartbeat.  A node whose ``herd-node`` shut down
+    cleanly is already in this state; this is for one that went away without
+    saying so.
+    """
+    registry = request.app.state.registry
+    try:
+        node = registry.mark_stopped(node_id)
+    except ValueError as e:
+        return JSONResponse(status_code=409, content={"error": str(e)})
+    if node is None:
+        return JSONResponse(status_code=404, content={"error": f"Unknown node: {node_id}"})
+    from fleet_manager.server.routes.dashboard import invalidate_health_cache
+
+    invalidate_health_cache()
+    return serialize_node(node)
+
+
 @router.get("/fleet/limits")
 async def fleet_limits(request: Request):
     """Effective serving constraints, so a client can auto-serialize instead of

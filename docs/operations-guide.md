@@ -497,7 +497,7 @@ When a node agent receives SIGTERM or SIGINT:
 
 1. Saves capacity learner state to disk (if enabled)
 2. Sends a drain heartbeat (`draining: true`) to the router
-3. The router marks the node as draining — no new requests are routed to it
+3. The router marks the node as stopped on purpose — no new requests are routed to it, and it raises no `node_offline` CRITICAL
 4. In-flight requests complete normally
 5. Pending requests in the node's queues are redistributed by the rebalancer
 6. Agent shuts down cleanly
@@ -510,6 +510,33 @@ kill <herd-node-pid>
 
 # Or Ctrl+C in the terminal
 ```
+
+### Nodes that are stopped on purpose (issue #11)
+
+A node you take offline deliberately, say a GPU machine you also use for other
+work, should not read as an outage. Two ways to say so:
+
+- **Stop `herd-node` cleanly** (SIGTERM, Ctrl+C, `launchctl bootout`, `systemctl stop`).
+  It drains, and the router records it as stopped.
+- **Mark it stopped** when it went away without draining (the machine was shut
+  down or slept, the process was killed, or it runs on Windows, which has no
+  drain handlers): the "Mark as stopped" button on its Overview card, or
+  `curl -X POST localhost:11435/fleet/nodes/<node_id>/mark-stopped`.
+
+A stopped node stays out of routing exactly like an offline one. What changes
+is the reporting: no `node_offline` finding, no health-score penalty, no tab or
+browser alert, a grey dot and the word "stopped" on its card, and it is counted
+in `vitals.nodes_stopped` rather than `nodes_offline`. `/fleet/status` keeps
+`"status": "offline"` for it and adds `"stopped": true`, so clients that route on
+status are unaffected. Its next heartbeat clears all of this. A router restart
+forgets it entirely, which also raises nothing.
+
+A node that just goes quiet is still CRITICAL: that is the one nobody planned.
+
+Stopping only Ollama while `herd-node` keeps running is different: the node keeps
+sending heartbeats, so it stays online with no models and logs that Ollama is
+unreachable on every heartbeat. `herd-node` also starts Ollama when it starts. To
+take a machine out of the herd, stop `herd-node`.
 
 ---
 

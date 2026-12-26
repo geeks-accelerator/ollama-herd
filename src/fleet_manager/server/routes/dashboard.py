@@ -191,6 +191,7 @@ async def dashboard_events(request: Request):
                 node_data = {
                     "node_id": node.node_id,
                     "status": node.status.value,
+                    "stopped": node.stopped_at is not None,
                     "hardware": {
                         "memory_total_gb": node.hardware.memory_total_gb,
                         "cores_physical": node.hardware.cores_physical,
@@ -711,6 +712,17 @@ async def get_benchmark_detail(request: Request, run_id: str):
 # message for ``9ff8a54`` follow-up.
 _HEALTH_CACHE: dict = {"ts": 0.0, "payload": None}
 _HEALTH_CACHE_TTL_S = 30.0
+
+
+def invalidate_health_cache() -> None:
+    """Drop the cached health report, for an operator action that changes it.
+
+    Marking a node stopped clears its ``node_offline`` CRITICAL; served from
+    the cache, the dashboard kept saying Critical for up to 30 s after the
+    click that was meant to fix it.
+    """
+    _HEALTH_CACHE["payload"] = None
+    _HEALTH_CACHE["ts"] = 0.0
 
 
 @router.get("/dashboard/api/health")
@@ -1398,6 +1410,7 @@ async def dashboard_settings_data(request: Request):
             {
                 "node_id": node.node_id,
                 "status": node.status.value,
+                "stopped": node.stopped_at is not None,
                 "agent_version": node.agent_version,
                 "ip": node.ollama_base_url,
                 "models_loaded_count": models_count,
@@ -2339,6 +2352,10 @@ function statusClass(status) {
        : status === 'info' ? 'info' : 'idle';
 }
 function dot(status) { return '<span class="status-dot ' + statusClass(status) + '"></span>'; }
+// A node stopped on purpose (drained, or marked stopped) is still "offline" for
+// routing, but is not an alarm: grey dot, the word "stopped" (issue #11).
+function nodeStatus(n) { return n.status === 'offline' && n.stopped ? 'stopped' : n.status; }
+function isUnplannedOffline(n) { return n.status === 'offline' && !n.stopped; }
 function statusDot(status, label) {
   return '<span class="status">' + dot(status) + escapeHtml(label == null ? status : label) + '</span>';
 }
@@ -2693,7 +2710,8 @@ function renderStatus() {
   var sub = document.getElementById('hero-sub');
   var nodes = _sse ? _sse.nodes : [];
   var online = nodes.filter(function(n) { return n.status === 'online'; }).length;
-  var offline = nodes.filter(function(n) { return n.status === 'offline'; }).length;
+  var offline = nodes.filter(isUnplannedOffline).length;
+  var stopped = nodes.filter(function(n) { return nodeStatus(n) === 'stopped'; }).length;
   var loaded = 0, queued = 0, running = 0;
   nodes.forEach(function(n) {
     if (n.status !== 'online') return;
@@ -2711,7 +2729,7 @@ function renderStatus() {
   word.textContent = label;
   if (_sse) {
     var parts = [];
-    parts.push(online + (online === 1 ? ' node' : ' nodes') + ' online' + (offline ? ', ' + offline + ' offline' : ''));
+    parts.push(online + (online === 1 ? ' node' : ' nodes') + ' online' + (offline ? ', ' + offline + ' offline' : '') + (stopped ? ', ' + stopped + ' stopped' : ''));
     parts.push(loaded + (loaded === 1 ? ' model' : ' models') + ' loaded');
     parts.push(queued ? queued + ' queued' : 'nothing queued');
     facts.textContent = parts.join(' \\u00b7 ');
@@ -3061,7 +3079,7 @@ function renderNodes(nodes) {
   // otherwise update values in place so an open disclosure stays open.
   var key = nodes.map(function(n) {
     var ms = n.ollama ? n.ollama.models_loaded.map(function(m) { return m.name; }).join('+') : '';
-    return n.node_id + ':' + n.status + ':' + ms + ':' + (n.mlx_servers || []).map(function(s) { return s.status; }).join('+');
+    return n.node_id + ':' + nodeStatus(n) + ':' + ms + ':' + (n.mlx_servers || []).map(function(s) { return s.status; }).join('+');
   }).join(',');
   if (key !== _lastNodeKey) {
     _lastNodeKey = key;
@@ -3076,7 +3094,9 @@ function renderNodes(nodes) {
       }
       return '<div class="card node-card" id="' + nodeDomId(node.node_id) + '">' +
         '<div class="node-head">' +
-          '<div><div class="node-name">' + dot(node.status) + escapeHtml(node.node_id) + ' <span class="faint small">' + node.status + '</span></div><div class="node-chip">' + escapeHtml(chip) + '</div></div>' +
+          '<div><div class="node-name">' + dot(nodeStatus(node)) + escapeHtml(node.node_id) + ' <span class="faint small">' + nodeStatus(node) + '</span>' +
+            (isUnplannedOffline(node) ? ' <button class="btn small mark-stopped-btn" data-node="' + escapeHtml(node.node_id) + '" title="Stopped on purpose? Stop alerting about it until it comes back.">Mark as stopped</button>' : '') +
+          '</div><div class="node-chip">' + escapeHtml(chip) + '</div></div>' +
           '<div class="node-models-count"><b>' + loaded + '</b>loaded \\u00b7 ' + onDisk + ' on disk</div>' +
         '</div>' +
         '<div class="node-metrics">' + metric('cpu', 'CPU') + metric('mem', 'Memory') + metric('tps', 'Tokens / s, 5 min') + '</div>' +
@@ -3109,6 +3129,23 @@ function renderNodes(nodes) {
 
 // Small multiples: every node card draws CPU and memory on 0-100 and tokens/s
 // on one fleet-wide maximum, so the odd node out is visible at a glance.
+// "Mark as stopped" on a node that went away unannounced: the router stops
+// reporting it as a CRITICAL until it sends a heartbeat again (issue #11).
+document.getElementById('nodes-container').addEventListener('click', async function(e) {
+  var b = e.target.closest('.mark-stopped-btn'); if (!b) return;
+  b.disabled = true;
+  try {
+    var r = await fetch('/fleet/nodes/' + encodeURIComponent(b.dataset.node) + '/mark-stopped', { method: 'POST' });
+    var body = await r.json().catch(function() { return {}; });
+    if (!r.ok) throw new Error(body.error || ('HTTP ' + r.status));
+    showToast(b.dataset.node + ' marked as stopped');
+    loadHealth();
+  } catch (err) {
+    b.disabled = false;
+    showToast('Could not mark ' + b.dataset.node + ' stopped: ' + err.message);
+  }
+});
+
 function renderNodeSparks() {
   var w = nhWindow();
   var tpsMax = 1;
@@ -3262,7 +3299,7 @@ function renderNotifyButton() {
 function notifyOnOffline(nodes) {
   if (!nodes) return;
   var next = {};
-  nodes.forEach(function(n) { next[n.node_id] = n.status; });
+  nodes.forEach(function(n) { next[n.node_id] = nodeStatus(n); });
   if (_nodeStatus === null) { _nodeStatus = next; renderNotifyButton(); return; }
   for (var id in next) {
     var was = _nodeStatus[id];
@@ -5079,11 +5116,11 @@ function renderSettings(data) {
       var drift = n.agent_version && n.agent_version !== data.router_version;
       function row(label, value, cls) { return '<div class="node-detail"><span class="nd-label">' + label + '</span><span class="nd-value' + (cls ? ' ' + cls : '') + '">' + escapeHtml(value) + '</span></div>'; }
       return '<div class="card">' +
-        '<div class="node-card-header">' + dot(n.status) +
+        '<div class="node-card-header">' + dot(nodeStatus(n)) +
           '<span class="node-name">' + escapeHtml(n.node_id) + '</span>' +
           (n.is_router ? '<span class="tag">router</span>' : '') +
         '</div>' +
-        row('Status', n.status) +
+        row('Status', nodeStatus(n)) +
         row('Version', ver + (drift ? ' (router ' + data.router_version + ')' : ''), drift ? 'drift' : '') +
         row('Ollama', n.ip) +
         row('Models loaded', String(n.models_loaded_count)) +

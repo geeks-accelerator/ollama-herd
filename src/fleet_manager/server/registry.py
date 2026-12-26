@@ -124,6 +124,9 @@ class NodeRegistry:
                 node.hardware.memory_bandwidth_gbps = payload.memory_bandwidth_gbps
             node.missed_heartbeats = 0
             node.status = NodeStatus.ONLINE
+            if node.stopped_at is not None:
+                logger.info(f"Node {node.node_id} is back after being stopped")
+                node.stopped_at = None
 
             # Rebuilt from every heartbeat: the node's address, or its
             # ollama_host, may have changed since it registered.
@@ -145,8 +148,36 @@ class NodeRegistry:
         because that is the one nobody asked for.
         """
         if node_id in self._nodes:
-            self._nodes[node_id].status = NodeStatus.OFFLINE
-            logger.info(f"Node {node_id} is draining, marked OFFLINE")
+            node = self._nodes[node_id]
+            node.status = NodeStatus.OFFLINE
+            node.stopped_at = time.time()
+            logger.info(f"Node {node_id} is draining, marked OFFLINE (stopped by its owner)")
+
+    def mark_stopped(self, node_id: str) -> NodeState | None:
+        """Record that a node which stopped sending heartbeats was stopped on purpose.
+
+        For a node that went away without draining: the machine was shut down
+        or slept, ``herd-node`` was killed, or it runs on Windows, where there
+        are no drain handlers.  Same result as a drain: OFFLINE for routing, no
+        ``node_offline`` finding, until its next heartbeat (issue #11).
+
+        Returns the node, or None if it is unknown.  Raises ``ValueError`` for
+        a node still sending heartbeats: marking it would last until the next
+        one, a few seconds, and stopping ``herd-node`` there says it itself.
+        """
+        node = self._nodes.get(node_id)
+        if node is None:
+            return None
+        if node.status == NodeStatus.ONLINE:
+            raise ValueError(
+                f"Node {node_id} is still sending heartbeats. Stop herd-node on it "
+                f"instead: a clean stop tells the router it was planned."
+            )
+        node.status = NodeStatus.OFFLINE
+        if node.stopped_at is None:
+            node.stopped_at = time.time()
+        logger.info(f"Node {node_id} marked stopped by an operator")
+        return node
 
     def get_node(self, node_id: str) -> NodeState | None:
         return self._nodes.get(node_id)

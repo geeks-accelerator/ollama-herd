@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A node stopped on purpose is no longer reported as an outage** (#11). When `herd-node` shuts
+  down cleanly it already told the router, but the router still raised a CRITICAL `node_offline`
+  for it, cost the health score 20 points, and flagged it on the dashboard. Now it is recorded as
+  stopped: no finding, a grey "stopped" card, `nodes_stopped` in the health vitals, until its next
+  heartbeat. For a node that went away without saying so (shut down, asleep, killed, Windows), the
+  new "Mark as stopped" button on its card or `POST /fleet/nodes/{node_id}/mark-stopped` does the
+  same. It stays out of routing either way; `/fleet/status` keeps `"status": "offline"` and adds
+  `"stopped"`. A node that just goes quiet is still CRITICAL.
+
 ### Fixed
 
 - **Output logs no longer grow without limit.** The JSONL logs rotate daily, but the plain ones in

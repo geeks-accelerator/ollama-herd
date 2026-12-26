@@ -574,6 +574,11 @@ class NodeState(BaseModel):
     # without MLX configured (or older agents that predate this field).
     mlx_servers: list[MlxServerInfo] = Field(default_factory=list)
     mlx_bind_host: str = "127.0.0.1"
+    # When the node was stopped on purpose: it drained (herd-node shut down
+    # cleanly) or an operator marked it stopped.  The node stays OFFLINE for
+    # routing; this only tells health and the dashboard that nobody needs to
+    # be told.  Cleared by the node's next heartbeat (issue #11).
+    stopped_at: float | None = None
 
     def model_memory_available_gb(self) -> float:
         """Memory a model can still be loaded into on this node, in GB.

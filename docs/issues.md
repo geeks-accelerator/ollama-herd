@@ -2018,6 +2018,15 @@ matching `_check_anthropic_map_targets`.
 
 ## Performance
 
+### A fresh health report takes 4-7 s, not the ~450 ms its cache was sized for `OPEN` (found 2026-12-26)
+
+**Severity:** low. Measured on the Mac Studio with the cache just cleared: **3.8 s and 7.5 s** for
+`/dashboard/api/health`, against the "~450 ms per call" the comment above `_HEALTH_CACHE` in
+`routes/dashboard.py` was written from (18 checks then, 57 now, and a larger trace DB). The 30 s cache
+hides it from the 15 s poll, so the visible cost is any action that clears the cache: "Mark as stopped"
+(#11) took **6.4 s** to turn the Overview from Critical to Healthy. Not investigated yet. Start by timing
+each `_check_*` in `HealthEngine.analyze` against the live `latency.db` to find which trace queries dominate.
+
 ### `context_waste` recommended the change that caused a six-day regression, and the optimizer could apply it `FIXED` (2026-10-02)
 
 **Severity:** high — the automation half was one dashboard toggle from

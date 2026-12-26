@@ -891,6 +891,8 @@ Full fleet state — nodes, queues, hardware metrics, and health summary.
     {
       "node_id": "mac-studio-ultra",
       "status": "online",
+      "stopped": false,
+      "stopped_at": null,
       "hardware": {
         "memory_total_gb": 192,
         "cores_physical": 24,
@@ -1101,6 +1103,10 @@ Receives heartbeats from node agents. Internal endpoint — not intended for ext
   "draining": true
 }
 ```
+
+The router takes the node out of routing and records it as stopped on purpose
+(`"stopped": true` in `/fleet/status`), so it raises no `node_offline` finding.
+Its next heartbeat clears that. Answer: `{"status": "draining", "node_id": "..."}`.
 
 **Response:**
 
@@ -1937,6 +1943,24 @@ Effective serving constraints so a client can **auto-serialize instead of
 self-DoSing**: `hot_model_cap`, per-node `free_slots`, router `max_retries`,
 and the MLX in-flight caps. Firing more concurrent requests than the box can
 absorb just produces `429`s (or Ollama queue-full 503s) — read this first.
+
+### `POST /fleet/nodes/{node_id}/mark-stopped`
+Record that a node which stopped sending heartbeats was stopped on purpose
+(issue #11). It stays out of routing, raises no `node_offline` CRITICAL, and
+shows as "stopped" on the dashboard until it sends a heartbeat again. A node
+whose `herd-node` shut down cleanly (SIGTERM/SIGINT) is already in this state;
+this is for one that went away without saying so: the machine was shut down or
+slept, `herd-node` was killed, or it runs on Windows, which has no drain
+handlers. The dashboard's "Mark as stopped" button on an offline node card
+calls it.
+
+Returns the node as `/fleet/status` serializes it (`"stopped": true`), `404`
+for an unknown node, and `409` for a node still sending heartbeats (stop
+`herd-node` on it instead; the mark would last only until its next heartbeat).
+
+```bash
+curl -X POST localhost:11435/fleet/nodes/gpu-box/mark-stopped
+```
 
 ### `POST /fleet/pin`
 Pre-warm a model resident **and** persist the pin (reloaded if evicted).

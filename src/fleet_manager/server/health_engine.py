@@ -43,7 +43,8 @@ class FleetVitals(BaseModel):
     nodes_total: int = 0
     nodes_online: int = 0  # routed to: ONLINE plus DEGRADED, as /fleet/status counts
     nodes_degraded: int = 0
-    nodes_offline: int = 0
+    nodes_offline: int = 0  # went away unannounced; excludes nodes_stopped
+    nodes_stopped: int = 0  # offline on purpose: drained or marked stopped (issue #11)
     overall_error_rate_pct: float = 0.0
     cold_loads_24h: int = 0
     avg_ttft_ms: float | None = None
@@ -345,12 +346,14 @@ class HealthEngine:
         # heartbeat) included, and also counted on their own.
         degraded = sum(1 for n in nodes if n.status.value == "degraded")
         online = sum(1 for n in nodes if n.status.value == "online") + degraded
-        offline = sum(1 for n in nodes if n.status.value == "offline")
+        stopped = sum(1 for n in nodes if n.status.value == "offline" and n.stopped_at)
+        offline = sum(1 for n in nodes if n.status.value == "offline") - stopped
         return FleetVitals(
             nodes_total=len(nodes),
             nodes_online=online,
             nodes_degraded=degraded,
             nodes_offline=offline,
+            nodes_stopped=stopped,
         )
 
     # ------------------------------------------------------------------
@@ -362,6 +365,12 @@ class HealthEngine:
         now = time.time()
         for node in nodes:
             if node.status.value == "offline":
+                # Stopped on purpose -- herd-node drained, or an operator marked
+                # it.  A planned absence is the fleet working as intended, and a
+                # CRITICAL for it is the noise that trains people to ignore the
+                # one that matters (issue #11).  The dashboard still shows it.
+                if node.stopped_at:
+                    continue
                 ago = now - node.last_heartbeat
                 recs.append(
                     Recommendation(
@@ -371,7 +380,10 @@ class HealthEngine:
                         description=f"Last heartbeat was {self._fmt_duration(ago)} ago.",
                         fix=(
                             f"Check that herd-node is running on {node.node_id} "
-                            f"and the machine is reachable."
+                            f"and the machine is reachable. If it was stopped on "
+                            f"purpose, mark it stopped: POST "
+                            f"/fleet/nodes/{node.node_id}/mark-stopped, or the "
+                            f"button on its dashboard card."
                         ),
                         node_id=node.node_id,
                         data={"last_heartbeat_ago_s": round(ago)},
