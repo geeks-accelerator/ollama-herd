@@ -12,6 +12,7 @@ from fleet_manager.models.node import NodeStatus
 from fleet_manager.server.json_body import read_json_body
 from fleet_manager.server.serializers import (
     OLLAMA_HOT_MODEL_CAP,
+    drain_state,
     hot_model_cap_for,
     serialize_node,
 )
@@ -82,7 +83,22 @@ async def mark_node_stopped(node_id: str, request: Request):
     from fleet_manager.server.routes.dashboard import invalidate_health_cache
 
     invalidate_health_cache()
-    return serialize_node(node)
+    return {**serialize_node(node), **drain_state(node, request.app.state.queue_mgr)}
+
+
+@router.get("/fleet/nodes/{node_id}")
+async def get_node(node_id: str, request: Request):
+    """One node, plus whether it has finished the work it was given.
+
+    For a script that takes a machine out of the herd: stop ``herd-node``
+    (the router stops routing to it at once), poll this until ``drained`` is
+    true, then stop Ollama.  ``requests_in_progress`` counts what herd queued
+    or sent to the node and has not finished (issue #11).
+    """
+    node = request.app.state.registry.get_node(node_id)
+    if node is None:
+        return JSONResponse(status_code=404, content={"error": f"Unknown node: {node_id}"})
+    return {**serialize_node(node), **drain_state(node, request.app.state.queue_mgr)}
 
 
 @router.get("/fleet/limits")

@@ -1106,7 +1106,7 @@ Receives heartbeats from node agents. Internal endpoint — not intended for ext
 
 The router takes the node out of routing and records it as stopped on purpose
 (`"stopped": true` in `/fleet/status`), so it raises no `node_offline` finding.
-Its next heartbeat clears that. Answer: `{"status": "draining", "node_id": "..."}`.
+Its next heartbeat clears that. Answer: `{"status": "draining", "node_id": "...", "requests_in_progress": N}`, where `N` is what the router already sent the node and has not finished (see `GET /fleet/nodes/{node_id}`).
 
 **Response:**
 
@@ -1960,6 +1960,27 @@ for an unknown node, and `409` for a node still sending heartbeats (stop
 
 ```bash
 curl -X POST localhost:11435/fleet/nodes/gpu-box/mark-stopped
+```
+
+The response also carries `requests_in_progress` and `drained`, as below.
+
+### `GET /fleet/nodes/{node_id}`
+One node as `/fleet/status` serializes it, plus two fields for taking a machine
+out of the herd without failing requests (issue #11):
+
+- `requests_in_progress`: requests the router has queued for this node or sent
+  to it and not finished (queued, in flight, embeddings), across all its models.
+  Requests to `mlx_lm.server` are not counted.
+- `drained`: `true` only for a stopped node (drained or marked) with nothing in
+  progress. Stopping `herd-node` stops new routing at once, but requests already
+  sent keep running against the node's Ollama; once `drained` is true, Ollama can
+  be stopped without failing any of them.
+
+`404` for an unknown node. Recipe in `docs/operations-guide.md` (Freeing a
+machine without failing requests).
+
+```bash
+curl -s localhost:11435/fleet/nodes/gpu-box | jq '{status, stopped, requests_in_progress, drained}'
 ```
 
 ### `POST /fleet/pin`

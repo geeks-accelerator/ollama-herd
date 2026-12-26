@@ -289,6 +289,22 @@ class QueueManager:
             loading=frozenset(key for key, q in self._queues.items() if _load_under_way(q)),
         )
 
+    def requests_in_progress(self, node_id: str) -> int:
+        """Requests herd has sent, or still will send, to ``node_id``: queued,
+        held, in flight and direct (embeddings), across all its models.
+
+        What a stopped node must reach zero on before its backend is shut down
+        (``GET /fleet/nodes/{node_id}``'s ``drained``, issue #11): a drain stops
+        new routing at once, but requests already admitted for the node keep
+        running against its Ollama.  Requests to ``mlx_lm.server`` are not
+        counted here; they are tracked per model, not per node.
+        """
+        return sum(
+            q.pending.qsize() + q.held + len(q.in_flight) + q.direct
+            for q in self._queues.values()
+            if q.node_id == node_id
+        )
+
     def get_queue_info(self) -> dict[str, dict]:
         """Return detailed queue information for the fleet status endpoint."""
         info = {}

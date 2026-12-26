@@ -24,7 +24,10 @@ async def receive_heartbeat(request: Request):
         node_id = body.get("node_id", "unknown")
         logger.info(f"Drain signal received from {node_id}")
         request.app.state.registry.handle_drain(node_id)
-        return {"status": "draining", "node_id": node_id}
+        # So the node can log what it leaves running (the router has stopped
+        # sending it new work; these were already admitted).
+        in_progress = request.app.state.queue_mgr.requests_in_progress(node_id)
+        return {"status": "draining", "node_id": node_id, "requests_in_progress": in_progress}
 
     try:
         payload = HeartbeatPayload(**body)

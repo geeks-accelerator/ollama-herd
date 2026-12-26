@@ -538,6 +538,38 @@ sending heartbeats, so it stays online with no models and logs that Ollama is
 unreachable on every heartbeat. `herd-node` also starts Ollama when it starts. To
 take a machine out of the herd, stop `herd-node`.
 
+#### Freeing a machine without failing requests
+
+Stopping `herd-node` stops new routing at once, but requests the router already
+sent the node keep running against its Ollama: the router talks to Ollama
+directly. Stopping Ollama right away fails them. So stop in this order, and wait
+in between on `GET /fleet/nodes/{node_id}`, whose `drained` turns true once a
+stopped node has no requests left (`requests_in_progress` is the count):
+
+```bash
+#!/usr/bin/env bash
+# Take this machine out of the herd (systemd units assumed).
+ROUTER=http://router-host:11435
+NODE=gpu-box                       # this node's node_id
+systemctl stop herd-node           # router stops sending work here
+for _ in $(seq 120); do            # wait up to 2 minutes
+  curl -sf "$ROUTER/fleet/nodes/$NODE" | grep -q '"drained":true' && break
+  sleep 1
+done
+systemctl stop ollama
+```
+
+Bringing it back is the reverse: start Ollama, then `herd-node`; its first
+heartbeat clears the stopped state. Requests to `mlx_lm.server` are not counted
+in `requests_in_progress` (they are tracked per model, not per node). The
+timeout is yours to choose: a long generation can run for minutes.
+
+A drain also cannot be undone by a heartbeat that was already in flight: since
+the next release `herd-node` sends no heartbeat once it starts draining and
+holds the drain signal until one already being sent has landed. Before that, a
+heartbeat arriving just after the drain could put the node back online, so it
+was routed to until it went quiet and then reported as an outage.
+
 ---
 
 ## Pre-Warm

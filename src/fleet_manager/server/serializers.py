@@ -187,6 +187,21 @@ def hot_model_cap_for(node) -> int:
     return reported if reported > 0 else OLLAMA_HOT_MODEL_CAP
 
 
+def drain_state(node, queue_mgr) -> dict:
+    """Whether a stopped node has finished the work herd already gave it.
+
+    ``drained`` is true only for a stopped node (drained or marked) with no
+    requests left: the moment its backend can be shut down without failing
+    anything herd sent it.  A watchdog that frees the machine polls this
+    between stopping ``herd-node`` and stopping Ollama (issue #11).
+    """
+    in_progress = queue_mgr.requests_in_progress(node.node_id)
+    return {
+        "requests_in_progress": in_progress,
+        "drained": node.stopped_at is not None and in_progress == 0,
+    }
+
+
 def serialize_node(node) -> dict:
     """Serialize one ``NodeState`` to a JSON-able dict.
 

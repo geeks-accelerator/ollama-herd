@@ -162,3 +162,68 @@ class TestRoutes:
         assert resp.status_code == 409
         assert "Stop herd-node" in resp.json()["error"]
         assert _node(client, "gpu-box")["stopped"] is False
+
+
+class TestDrained:
+    """``drained``: a stopped node has finished what herd already sent it, so
+    its Ollama can be stopped without failing a request (issue #11)."""
+
+    def _entry(self, node_id):
+        from fleet_manager.models.request import InferenceRequest
+        from fleet_manager.server.queue_manager import QueueEntry
+
+        req = InferenceRequest(model="m", messages=[{"role": "user", "content": "hi"}])
+        return QueueEntry(request=req, assigned_node=node_id)
+
+    def _queue(self, client, node_id):
+        from fleet_manager.server.queue_manager import DeviceModelQueue
+
+        qm = client.app.state.queue_mgr
+        return qm._queues.setdefault(f"{node_id}:m", DeviceModelQueue(node_id=node_id, model="m"))
+
+    def test_counts_only_that_nodes_work(self, client):
+        busy = self._queue(client, "gpu-box")
+        e = self._entry("gpu-box")
+        busy.in_flight[e.request.request_id] = e
+        busy.pending.put_nowait(self._entry("gpu-box"))
+        busy.direct = 1
+        other = self._queue(client, "other")
+        o = self._entry("other")
+        other.in_flight[o.request.request_id] = o
+
+        assert client.app.state.queue_mgr.requests_in_progress("gpu-box") == 3
+
+    def test_unknown_node_is_404(self, client):
+        resp = client.get("/fleet/nodes/nope")
+        assert resp.status_code == 404
+        assert "nope" in resp.json()["error"]
+
+    def test_a_running_node_is_never_drained(self, client):
+        client.post("/heartbeat", json=make_heartbeat(node_id="gpu-box").model_dump())
+        node = client.get("/fleet/nodes/gpu-box").json()
+        assert node["status"] == "online"
+        assert node["requests_in_progress"] == 0
+        assert node["drained"] is False
+
+    def test_drained_once_the_last_request_finishes(self, client):
+        client.post("/heartbeat", json=make_heartbeat(node_id="gpu-box").model_dump())
+        q = self._queue(client, "gpu-box")
+        e = self._entry("gpu-box")
+        q.in_flight[e.request.request_id] = e
+
+        resp = client.post("/heartbeat", json={"node_id": "gpu-box", "draining": True})
+        assert resp.json()["requests_in_progress"] == 1
+        node = client.get("/fleet/nodes/gpu-box").json()
+        assert node["stopped"] is True
+        assert node["requests_in_progress"] == 1
+        assert node["drained"] is False
+
+        del q.in_flight[e.request.request_id]
+        assert client.get("/fleet/nodes/gpu-box").json()["drained"] is True
+
+    def test_mark_stopped_reports_it_too(self, client):
+        client.post("/heartbeat", json=make_heartbeat(node_id="gpu-box").model_dump())
+        client.app.state.registry.get_node("gpu-box").status = NodeStatus.OFFLINE
+        body = client.post("/fleet/nodes/gpu-box/mark-stopped").json()
+        assert body["drained"] is True
+        assert body["requests_in_progress"] == 0

@@ -19,8 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   new "Mark as stopped" button on its card or `POST /fleet/nodes/{node_id}/mark-stopped` does the
   same. It stays out of routing either way; `/fleet/status` keeps `"status": "offline"` and adds
   `"stopped"`. A node that just goes quiet is still CRITICAL.
+- **`GET /fleet/nodes/{node_id}` says when a stopped node can lose its Ollama** (#11). Stopping
+  `herd-node` stops new routing at once, but requests already sent keep running against Ollama, so
+  stopping Ollama straight after failed them. The new endpoint adds `requests_in_progress` and
+  `drained` (true once a stopped node has none left), for a script that stops `herd-node`, waits,
+  then stops Ollama; the drain reply and `mark-stopped` carry the same fields. Recipe in the
+  operations guide.
 
 ### Fixed
+
+- **A heartbeat already on its way can no longer undo a drain** (#11). `herd-node` set its stop flag
+  only after sending the drain signal, so a heartbeat sent at the same moment could land just after
+  it and put the node back online: routed to until it went quiet, then reported as an outage. It now
+  sends no heartbeat once draining and holds the drain signal until one being sent has landed.
 
 - **Output logs no longer grow without limit.** The JSONL logs rotate daily, but the plain ones in
   `~/.fleet-manager/logs` never did: launchd's `.out`/`.err` files (1.5 GB for one after eleven weeks)

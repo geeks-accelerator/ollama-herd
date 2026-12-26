@@ -47,6 +47,12 @@ class NodeAgent:
         self.router_url: str | None = settings.router_url or None
         self._http: httpx.AsyncClient | None = None
         self._running = False
+        # Set by ``_drain``.  The lock orders a heartbeat already on its way
+        # before the drain signal: one landing after it would put the node
+        # back online at the router, which would route to a machine about to
+        # lose its Ollama, and call it an outage when it went quiet (#11).
+        self._draining = False
+        self._heartbeat_lock = asyncio.Lock()
         self._capacity_learner = None
         self._ollama_process: subprocess.Popen | None = None
         self._ollama_proxy: OllamaProxy | None = None
@@ -282,7 +288,10 @@ class NodeAgent:
                     payload.text_embedding_port = self._text_embedding_port
                 payload.connection_failures = self._connection_failures
                 payload.connection_failures_total = self._connection_failures_total
-                await self._send_heartbeat(payload)
+                async with self._heartbeat_lock:
+                    if self._draining:
+                        break
+                    await self._send_heartbeat(payload)
                 # Reset recent failures on successful heartbeat
                 if self._connection_failures > 0:
                     logger.info(
@@ -335,6 +344,8 @@ class NodeAgent:
                     f"from {self.router_url}"
                 )
             except Exception as e:
+                if self._draining:
+                    break  # the drain is closing the clients this cycle was using
                 logger.warning(f"Heartbeat cycle failed: {type(e).__name__}: {e}")
 
                 # If Ollama keeps failing, try to restart it
@@ -789,18 +800,31 @@ class NodeAgent:
 
     async def _drain(self):
         """Graceful shutdown: signal the router, then stop."""
+        if self._draining:
+            return  # a second SIGTERM/SIGINT while the first is shutting down
+        self._draining = True
+        self._running = False
         logger.info("Drain signal received, shutting down...")
         if self._capacity_learner:
             self._capacity_learner.save()
         if self._http and self.router_url:
             try:
-                await self._http.post(
-                    f"{self.router_url}/heartbeat",
-                    json={"node_id": self.node_id, "draining": True},
-                )
+                async with self._heartbeat_lock:
+                    resp = await self._http.post(
+                        f"{self.router_url}/heartbeat",
+                        json={"node_id": self.node_id, "draining": True},
+                    )
+                in_progress = resp.json().get("requests_in_progress", 0)
+                if in_progress:
+                    logger.info(
+                        f"Router stopped sending this node work; {in_progress} "
+                        "request(s) it already sent are still running against "
+                        "Ollama. Stop Ollama once GET "
+                        f"{self.router_url}/fleet/nodes/{self.node_id} reports "
+                        '"drained": true.'
+                    )
             except Exception as e:
                 logger.warning(f"Failed to send drain signal to router: {e}")
-        self._running = False
         if self._image_server_task:
             self._image_server_task.cancel()
             with contextlib.suppress(asyncio.CancelledError, Exception):

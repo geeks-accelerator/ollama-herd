@@ -292,3 +292,49 @@ async def test_restart_refuses_an_ollama_the_os_runs(agent, monkeypatch):
     await agent._restart_ollama({"OLLAMA_NUM_PARALLEL": "2"})
     assert "OLLAMA_NUM_PARALLEL" not in os.environ
     agent._ensure_ollama.assert_not_called()
+
+
+class TestDrainOrdering:
+    """A heartbeat already on its way must reach the router before the drain
+    signal: arriving after it, it would put the stopped node back online
+    (issue #11)."""
+
+    def _agent(self):
+        agent = NodeAgent(
+            NodeSettings(node_id="gpu-box", router_url="http://router:11435", telemetry=False)
+        )
+        resp = MagicMock()
+        resp.json.return_value = {"status": "draining", "requests_in_progress": 2}
+        agent._http = MagicMock()
+        agent._http.post = AsyncMock(return_value=resp)
+        agent._http.aclose = AsyncMock()
+        agent.ollama.close = AsyncMock()
+        return agent
+
+    @pytest.mark.asyncio
+    async def test_drain_waits_for_a_heartbeat_in_flight(self):
+        agent = self._agent()
+        await agent._heartbeat_lock.acquire()  # a heartbeat being sent
+        drain = asyncio.create_task(agent._drain())
+        await asyncio.sleep(0.05)
+        agent._http.post.assert_not_called()
+        assert agent._draining is True  # no further heartbeat may start
+        agent._heartbeat_lock.release()
+        await drain
+        agent._http.post.assert_called_once()
+        assert agent._http.post.call_args.kwargs["json"]["draining"] is True
+
+    @pytest.mark.asyncio
+    async def test_logs_what_is_still_running(self, caplog):
+        agent = self._agent()
+        with caplog.at_level(logging.INFO):
+            await agent._drain()
+        assert "2 request(s)" in caplog.text
+        assert "/fleet/nodes/gpu-box" in caplog.text
+
+    @pytest.mark.asyncio
+    async def test_a_second_signal_does_not_drain_twice(self):
+        agent = self._agent()
+        await agent._drain()
+        await agent._drain()
+        agent._http.post.assert_called_once()
