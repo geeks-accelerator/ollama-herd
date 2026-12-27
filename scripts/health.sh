@@ -97,7 +97,11 @@ fi
 echo "Auditing dependencies..."
 AUDIT_REQS=$(mktemp)
 uv export --all-extras --no-hashes --format requirements-txt -q > "$AUDIT_REQS"
-AUDIT_OUTPUT=$(uvx pip-audit -r "$AUDIT_REQS" --no-deps --disable-pip 2>&1) && AUDIT_EXIT=0 || AUDIT_EXIT=$?
+# Accepted advisories, each with its reason and removal condition in docs/issues.md.
+# Only for code herd never reaches; remove an entry once a fixed version exists.
+#   GHSA-rr9w-vmjp-9cg9: Pillow ImageMath (herd never uses ImageMath), no fix yet
+AUDIT_IGNORE=(--ignore-vuln GHSA-rr9w-vmjp-9cg9)
+AUDIT_OUTPUT=$(uvx pip-audit -r "$AUDIT_REQS" --no-deps --disable-pip "${AUDIT_IGNORE[@]}" 2>&1) && AUDIT_EXIT=0 || AUDIT_EXIT=$?
 rm -f "$AUDIT_REQS"
 if [ "$AUDIT_EXIT" -eq 0 ]; then
     record_pass "No known vulnerabilities (pip-audit)"
