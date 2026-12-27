@@ -338,3 +338,30 @@ class TestDrainOrdering:
         await agent._drain()
         await agent._drain()
         agent._http.post.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_drain_stops_embedding_servers_without_an_error(caplog):
+    """A clean stop asks uvicorn to exit rather than cancelling its task, which
+    logged the lifespan's CancelledError as an ERROR traceback per server."""
+    import uvicorn
+    from fastapi import FastAPI
+
+    agent = NodeAgent(NodeSettings(node_id="gpu-box", telemetry=False))
+    agent.ollama.close = AsyncMock()
+    for _ in range(3):
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        server = uvicorn.Server(uvicorn.Config(FastAPI(), log_level="warning"))
+        task = asyncio.create_task(server.serve(sockets=[sock]))
+        agent._servers.append((server, task))
+    while not all(s.started for s, _ in agent._servers):
+        await asyncio.sleep(0.01)
+    tasks = [t for _, t in agent._servers]
+
+    with caplog.at_level(logging.ERROR):
+        await agent._drain()
+
+    assert all(t.done() and not t.cancelled() for t in tasks)
+    assert "CancelledError" not in caplog.text
+    assert agent._servers == []

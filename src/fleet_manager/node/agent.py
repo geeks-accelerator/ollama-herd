@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import time
+from typing import TYPE_CHECKING
 
 import httpx
 import psutil
@@ -22,6 +23,9 @@ from fleet_manager.common.system_metrics import get_local_ip
 from fleet_manager.models.config import NodeSettings
 from fleet_manager.node.collector import collect_heartbeat
 from fleet_manager.node.ollama_proxy import OllamaProxy
+
+if TYPE_CHECKING:
+    import uvicorn
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +68,11 @@ class NodeAgent:
         self._embedding_port: int = 0
         self._text_embedding_server_task: asyncio.Task | None = None
         self._text_embedding_port: int = 0
+        # The in-process uvicorn servers (image, vision and text embeddings),
+        # stopped by asking each to exit (``_stop_servers``).  Cancelling the
+        # task instead made uvicorn log its lifespan's CancelledError as an
+        # ERROR traceback, three per clean stop.
+        self._servers: list[tuple[uvicorn.Server, asyncio.Task]] = []
 
         # MLX backend (Phase 2 of docs/plans/mlx-backend-for-large-models.md).
         # When FLEET_NODE_MLX_ENABLED is true the node agent advertises models
@@ -436,6 +445,7 @@ class NodeAgent:
             )
             server = uvicorn.Server(config)
             self._image_server_task = asyncio.create_task(server.serve())
+            self._servers.append((server, self._image_server_task))
             self._image_port = image_port
 
             models = ", ".join(m.name for m in image_metrics.models_available)
@@ -558,6 +568,7 @@ class NodeAgent:
             )
             server = uvicorn.Server(config)
             self._embedding_server_task = asyncio.create_task(server.serve(sockets=[sock]))
+            self._servers.append((server, self._embedding_server_task))
             self._embedding_port = embedding_port
 
             models = ", ".join(m.name for m in embedding_metrics.models_available)
@@ -617,6 +628,7 @@ class NodeAgent:
             )
             server = uvicorn.Server(config)
             self._text_embedding_server_task = asyncio.create_task(server.serve(sockets=[sock]))
+            self._servers.append((server, self._text_embedding_server_task))
             self._text_embedding_port = text_embedding_port
 
             logger.info(
@@ -798,6 +810,26 @@ class NodeAgent:
         await self._ensure_ollama()
         logger.info("Ollama restarted successfully")
 
+    async def _stop_servers(self, timeout: float = 5.0) -> None:
+        """Stop the in-process uvicorn servers the way uvicorn stops itself.
+
+        ``should_exit`` runs uvicorn's own shutdown: it stops accepting, lets
+        requests in progress finish, and runs the lifespan shutdown, so nothing
+        is logged as an error.  One still busy after ``timeout`` is cancelled.
+        """
+        for server, _task in self._servers:
+            server.should_exit = True
+        for _server, task in self._servers:
+            try:
+                await asyncio.wait_for(asyncio.shield(task), timeout)
+            except TimeoutError:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+            except Exception:
+                pass  # already failed; it logged when it did
+        self._servers.clear()
+
     async def _drain(self):
         """Graceful shutdown: signal the router, then stop."""
         if self._draining:
@@ -825,14 +857,7 @@ class NodeAgent:
                     )
             except Exception as e:
                 logger.warning(f"Failed to send drain signal to router: {e}")
-        if self._image_server_task:
-            self._image_server_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._image_server_task
-        if self._text_embedding_server_task:
-            self._text_embedding_server_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError, Exception):
-                await self._text_embedding_server_task
+        await self._stop_servers()
         if self._transcription_process:
             self._transcription_process.terminate()
             with contextlib.suppress(Exception):

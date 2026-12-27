@@ -32,6 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only after sending the drain signal, so a heartbeat sent at the same moment could land just after
   it and put the node back online: routed to until it went quiet, then reported as an outage. It now
   sends no heartbeat once draining and holds the drain signal until one being sent has landed.
+- **A clean `herd-node` stop no longer logs three ERROR tracebacks.** It cancelled its in-process
+  embedding servers, and uvicorn logged each lifespan's `CancelledError` as an error. Hidden on stderr
+  until uvicorn's tracebacks were routed into `herd-node.jsonl`, where every stop then broke a "zero
+  errors" log check. It now asks each server to exit, which lets requests in progress finish; the
+  vision embedding server, which the stop skipped entirely, is included.
 
 - **Output logs no longer grow without limit.** The JSONL logs rotate daily, but the plain ones in
   `~/.fleet-manager/logs` never did: launchd's `.out`/`.err` files (1.5 GB for one after eleven weeks)
