@@ -2131,3 +2131,30 @@ queues); `/fleet/status` had it. Fixed on the MacBook with a test, not yet pushe
 this release is a multi-node or failure-path decision, and a clean one-node fleet never asks those
 questions. The useful claims are the ones it can make: completion, logs, throughput against the same
 hours, memory, slot caps. Say which items it could not see rather than counting their absence as a pass.
+
+## 2026-12-30: Hermes Agent through Herd, and a context mismatch nobody reports
+
+**Setup:** MacBook Pro M4 Max 128 GB, Hermes Agent 1.1.2, Ollama 0.40.15, router and node at `a8e3d2b`, a recording
+proxy in front of the router. Multi-node runs used `scripts/fake_fleet.py` with three nodes over one real
+Ollama, so they show placement, not speed.
+
+**Evidence:**
+- `model.provider: custom` with `base_url: http://<router>:11435/v1` works. Hermes probes `/api/tags` and
+  `/api/show` and treats Herd as Ollama. A fix-the-failing-test task passed 3 of 3 on gpt-oss:20b (131K) and 1 of
+  1 on qwen3.8:27b (64K).
+- Hermes sends `options.num_ctx` on `/v1/chat/completions`. Ollama's `/v1` ignores it (a cold load asked for
+  65,536 came up at 131,072), and Herd does too, logging "client sent none". So Hermes's setting never resizes
+  the model.
+- With gpt-oss:20b resident at 8,192, Hermes still believed 131,072. Ollama evaluated 4,098 tokens, returned 200,
+  and Hermes answered "We should output nothing". Hermes's 64K minimum did not trigger, because it reads
+  `/api/show`, which gives the model's maximum. Herd's `input_truncated` stayed silent (`docs/issues.md`, same date).
+- Six parallel subagents share one IP and model, so one session key. They still spread: the first six requests
+  ran at once on all three nodes, and all 24 split 11 / 7 / 6.
+- With one node's backend killed mid-delegation, its requests were retried on the others and all six results
+  were correct.
+- gpt-oss:20b produced tool calls Ollama could not parse (`error parsing tool call`) in both delegation runs.
+  Hermes retried each and finished.
+
+**Insight: an agent's own context check is only as good as what it can read.** `/api/show` answers "how large can
+this model be", and every client that sizes its prompts from it is wrong whenever the model is loaded smaller.
+The loaded value is in `/api/ps`, and Herd already has it per node.

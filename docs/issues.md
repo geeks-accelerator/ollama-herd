@@ -36,6 +36,21 @@ all three.** Re-triage before planning work off this list.
 
 ## Correctness
 
+### The prompt token estimate leaves out tool definitions, so a truncated agent request looks fine `OPEN` (found 2026-12-30)
+
+**Severity:** medium. `ScoringEngine.estimate_tokens(messages)` counts message text and images. It never sees
+the request's `tools`, nor `tool_calls` inside messages. Agent clients send a lot of both: Hermes Agent 1.1.2
+with 15-18 tools was estimated at 3,422-3,694 tokens and evaluated at 11,793-12,484 (qwen3.8:27b, same requests).
+
+**What it breaks:** `input_truncated` needs the estimate to exceed the resident window. With gpt-oss:20b resident
+at 8,192, Ollama evaluated 4,098 tokens of a longer Hermes prompt, the estimate was 3,324-3,421, and no check
+fired. The agent gave a useless answer with HTTP 200. The same low number feeds context-fit scoring and the
+session-affinity re-read cost, which makes a warm conversation look about 3x cheaper to move than it is.
+
+**Proposed fix:** count the serialised `tools` and `tool_calls` in `estimate_tokens` (both callers are in
+`routes/routing.py`). Then re-check the `input_truncated` ratios, which were calibrated on the current
+estimate, against real traces before shipping. See `docs/observations.md` (2026-12-30).
+
 ### An uncaught exception in the router never reaches `herd.jsonl` `FIXED` (found 2026-12-15)
 
 **Severity:** medium. It answers a 500, and the soak check (`grep '"level": "ERROR"' herd.jsonl`) and
