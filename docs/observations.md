@@ -6,6 +6,27 @@ Patterns, insights, and learnings extracted from operating Ollama Herd. Each obs
 
 ---
 
+## 2026-12-30: a person waits behind their own agents, and OLLAMA_NUM_PARALLEL fixes most of it
+
+MacBook Pro M4 Max, `gpt-oss:20b` at 64K through Herd. Four Hermes agents worked while a person asked a
+short question every 4 to 10 seconds. The router's `queue_ms` separates waiting from slow hardware.
+
+| | questions | queue median | queue max | after the queue |
+|---|---|---|---|---|
+| One at a time (`-np 1`) | 7 | 17.2 s | 46.8 s | 0.2 s |
+| Same run, if people went first (computed) | 7 | 2.2 s | 4.2 s | 0.2 s |
+| Four at a time (`-np 4`) | 10 | 0 s | 14.7 s | 0.5 s |
+
+- The 14.7 s was the first question, while all four agents were starting. The other nine waited 1.2 s or less.
+- Three extra slots cost about 2.5 GB of KV cache (q8_0). Each agent wrote at about 18 tok/s instead of 83.
+- An empty scheduled Hermes check used about 16,500 tokens (two requests), about 3 s once the prefix was cached.
+- Speeds on this Mac swung by 2x or more on the day: load average 50 to 90 from other projects, and an 8 W charger
+  with the battery falling from 75% to 49%. Queue times above are a comparison, not a benchmark.
+
+**Insight: when agents outnumber slots, the wait is the line, not the hardware.** Raise `OLLAMA_NUM_PARALLEL` where
+memory allows. Request priority helps when the model is too big for more slots, or there are more agents than slots.
+Check `pmset -g adapter` before any long benchmark on a laptop.
+
 ## How to add observations
 
 Query the trace store for patterns:

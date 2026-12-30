@@ -6,6 +6,16 @@ Identified via code review of the full codebase. Organized by priority.
 
 ---
 
+
+## Queues are first come, first served, so a person waits behind their own agents `OPEN` (2026-12-30)
+
+**Severity:** medium. Four Hermes agents on one machine with one slot made a short question wait 17 s at the median
+and 47 s at worst; serving people first would have made that 2 s and 4 s (`docs/observations.md`, 2026-12-30).
+`OLLAMA_NUM_PARALLEL=4` removes most of it where memory allows.
+
+**Proposed fix:** `QueueManager.pending` takes requests tagged as background after all others, using the existing
+request tags, with an age limit so background work still finishes. No setting. `move_pending` must keep the order.
+
 ## How to read this file
 
 **Counting `###` headings overstates the open work.** As of 2026-10-13 a naive scan
