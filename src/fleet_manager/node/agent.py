@@ -60,6 +60,7 @@ class NodeAgent:
         self._capacity_learner = None
         self._ollama_process: subprocess.Popen | None = None
         self._ollama_proxy: OllamaProxy | None = None
+        self._lan_proxy_checked: bool = False
         self._image_server_task: asyncio.Task | None = None
         self._image_port: int = 0
         self._transcription_process: subprocess.Popen | None = None
@@ -369,6 +370,9 @@ class NodeAgent:
                         await self._ensure_ollama()
                         self._ollama_failures = 0
 
+            if not self._lan_proxy_checked and not self._draining:
+                await self._ensure_lan_proxy()
+
             await asyncio.sleep(self.settings.heartbeat_interval)
 
     async def _ensure_lan_proxy(self):
@@ -377,6 +381,9 @@ class NodeAgent:
         This makes Ollama reachable by the router over the network without
         requiring manual OLLAMA_HOST configuration on each node.
         """
+        if self._lan_proxy_checked:
+            return
+
         from urllib.parse import urlparse
 
         parsed = urlparse(self.settings.ollama_host)
@@ -384,7 +391,7 @@ class NodeAgent:
 
         lan_ip = get_local_ip()
         if not lan_ip or lan_ip == "127.0.0.1":
-            return  # Can't determine LAN IP
+            return  # Can't determine LAN IP yet; heartbeat loop will retry
 
         # Test if Ollama is already reachable on the LAN IP
         try:
@@ -395,6 +402,7 @@ class NodeAgent:
                         f"Ollama already reachable on LAN at "
                         f"{lan_ip}:{ollama_port}, no proxy needed"
                     )
+                    self._lan_proxy_checked = True
                     return
         except Exception:
             pass  # Not reachable — need the proxy
@@ -406,6 +414,7 @@ class NodeAgent:
             target_port=ollama_port,
         )
         if await self._ollama_proxy.start():
+            self._lan_proxy_checked = True
             logger.info(
                 f"LAN proxy active: router can reach Ollama at http://{lan_ip}:{ollama_port}"
             )

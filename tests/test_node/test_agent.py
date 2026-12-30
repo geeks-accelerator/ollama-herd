@@ -365,3 +365,53 @@ async def test_drain_stops_embedding_servers_without_an_error(caplog):
     assert all(t.done() and not t.cancelled() for t in tasks)
     assert "CancelledError" not in caplog.text
     assert agent._servers == []
+
+
+class TestLanProxyRetry:
+    @pytest.mark.asyncio
+    async def test_retries_after_loopback_ip_until_lan_ip_available(self):
+        agent = NodeAgent(NodeSettings(node_id="gpu-box", telemetry=False))
+        fake_proxy = MagicMock()
+        fake_proxy.start = AsyncMock(return_value=True)
+
+        fake_client = AsyncMock()
+        fake_client.get = AsyncMock(side_effect=OSError("not reachable"))
+        fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+        fake_client.__aexit__ = AsyncMock(return_value=False)
+
+        with (
+            patch("fleet_manager.node.agent.get_local_ip", return_value="127.0.0.1"),
+            patch("fleet_manager.node.agent.OllamaProxy", return_value=fake_proxy),
+        ):
+            await agent._ensure_lan_proxy()
+        assert agent._lan_proxy_checked is False
+        assert agent._ollama_proxy is None
+
+        with (
+            patch("fleet_manager.node.agent.get_local_ip", return_value="10.0.0.25"),
+            patch("fleet_manager.node.agent.httpx.AsyncClient", return_value=fake_client),
+            patch("fleet_manager.node.agent.OllamaProxy", return_value=fake_proxy),
+        ):
+            await agent._ensure_lan_proxy()
+        assert agent._lan_proxy_checked is True
+        assert agent._ollama_proxy is fake_proxy
+        fake_proxy.start.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_marks_checked_when_ollama_already_reachable_on_lan(self):
+        agent = NodeAgent(NodeSettings(node_id="gpu-box", telemetry=False))
+        ok_resp = MagicMock(status_code=200)
+        fake_client = AsyncMock()
+        fake_client.get = AsyncMock(return_value=ok_resp)
+        fake_client.__aenter__ = AsyncMock(return_value=fake_client)
+        fake_client.__aexit__ = AsyncMock(return_value=False)
+
+        with (
+            patch("fleet_manager.node.agent.get_local_ip", return_value="10.0.0.25"),
+            patch("fleet_manager.node.agent.httpx.AsyncClient", return_value=fake_client),
+        ):
+            await agent._ensure_lan_proxy()
+            await agent._ensure_lan_proxy()
+        assert agent._lan_proxy_checked is True
+        assert agent._ollama_proxy is None
+        fake_client.get.assert_awaited_once()
