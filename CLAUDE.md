@@ -359,6 +359,7 @@ Key docs (Claude reads on demand — NOT loaded every turn):
 - `docs/openclaw-integration.md` — OpenClaw agent setup guide
 - `docs/guides/claude-code-integration.md` — point Claude Code CLI at the herd via `ANTHROPIC_BASE_URL` (native `/v1/messages` endpoint, full tool use)
 - `docs/guides/codex-integration.md` — point OpenAI Codex at the herd via `/v1/responses` (agentic coding verified end-to-end on `codex-cli 0.164.0`, 2026-10-27; re-verify after any Codex upgrade)
+- `docs/guides/hermes-integration.md` — point Hermes Agent at the router (context must be set on the router *and* in Hermes; verified on 1.1.2, 2026-12-30)
 - `docs/issues.md` — known issues (mark `FIXED` when resolved, never delete)
 - `docs/observations.md` — operational insights (append new learnings, never delete)
 - `docs/plans/` — implementation plans for major features

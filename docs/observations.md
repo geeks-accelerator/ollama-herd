@@ -2154,6 +2154,12 @@ Ollama, so they show placement, not speed.
   were correct.
 - gpt-oss:20b produced tool calls Ollama could not parse (`error parsing tool call`) in both delegation runs.
   Hermes retried each and finished.
+- `gemma4:31b` (the model Hermes's own Ollama guide uses) passed 3 of 3. First token took 88-103 s on a ~11,700
+  token prompt, later turns 1-7 s; whole task 116-138 s. A fourth run was cut off by the test's own 120 s
+  limit before its first token.
+- `FLEET_DYNAMIC_NUM_CTX=true` with `FLEET_NUM_CTX_OVERRIDES={"gemma4:31b": 65536}` cold-loaded it at 65,536
+  (`/api/ps`), so the router setting is the fix for the mismatch above.
+- `hermes chat` leaves a temporary gateway process running until it is idle.
 
 **Insight: an agent's own context check is only as good as what it can read.** `/api/show` answers "how large can
 this model be", and every client that sizes its prompts from it is wrong whenever the model is loaded smaller.
