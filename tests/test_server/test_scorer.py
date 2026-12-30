@@ -463,6 +463,20 @@ class TestScoringEngine:
         tokens = ScoringEngine.estimate_tokens([])
         assert tokens >= 1
 
+    async def test_estimate_counts_tools_and_tool_calls(self):
+        """An agent's tool list is often most of its prompt. Left out, a truncated
+        agent request looked small enough to fit (docs/issues.md, 2026-12-30)."""
+        user = [{"role": "user", "content": "hi"}]
+        fn = {"name": "read_file", "description": "d" * 4000, "parameters": {}}
+        base = ScoringEngine.estimate_tokens(user)
+        assert ScoringEngine.estimate_tokens(user, []) == base
+        with_tools = ScoringEngine.estimate_tokens(user, [{"type": "function", "function": fn}])
+        assert 1000 <= with_tools - base <= 1050
+
+        call = {"function": {"name": "write_file", "arguments": {"text": "x" * 4000}}}
+        called = [*user, {"role": "assistant", "content": None, "tool_calls": [call]}]
+        assert ScoringEngine.estimate_tokens(called) - base >= 1000
+
     async def test_wait_time_with_latency_store(self, settings, registry):
         class FakeLatencyStore:
             def get_cached_percentile(self, node_id, model):

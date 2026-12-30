@@ -36,7 +36,7 @@ all three.** Re-triage before planning work off this list.
 
 ## Correctness
 
-### The prompt token estimate leaves out tool definitions, so a truncated agent request looks fine `OPEN` (found 2026-12-30)
+### The prompt token estimate leaves out tool definitions, so a truncated agent request looks fine `FIXED` (found 2026-12-30)
 
 **Severity:** medium. `ScoringEngine.estimate_tokens(messages)` counts message text and images. It never sees
 the request's `tools`, nor `tool_calls` inside messages. Agent clients send a lot of both: Hermes Agent 1.1.2
@@ -47,9 +47,22 @@ at 8,192, Ollama evaluated 4,098 tokens of a longer Hermes prompt, the estimate 
 fired. The agent gave a useless answer with HTTP 200. The same low number feeds context-fit scoring and the
 session-affinity re-read cost, which makes a warm conversation look about 3x cheaper to move than it is.
 
-**Proposed fix:** count the serialised `tools` and `tool_calls` in `estimate_tokens` (both callers are in
-`routes/routing.py`). Then re-check the `input_truncated` ratios, which were calibrated on the current
-estimate, against real traces before shipping. See `docs/observations.md` (2026-12-30).
+**Fixed 2026-12-30 (unreleased):** `estimate_tokens` counts `tools` and each message's `tool_calls` as compact
+JSON. Same setup re-run: estimate 11,456, evaluated 4,098, `input_truncated` WARNING after three requests.
+Evaluated/estimate on whole requests, gpt-oss:20b: Codex 0.65-0.69, Claude Code 0.82-0.83, so
+`TRUNCATION_RATIO` stays 0.5. qwen3.8:27b and gemma4:31b come out near 1.0 on Hermes (from request sizes, not re-run). A tool
+list the model's template renders far more compactly than its JSON would lower the ratio; none seen below 0.65.
+**On release:** ollamaherd.com says 0.12.16 and earlier leave tools out (`codex`, `features`,
+`local-llm-troubleshooting`); update those.
+
+### Codex over its context window: Ollama's `/v1/responses` stopped cutting silently, Herd's path has not `OPEN` (found 2026-12-30)
+
+**Severity:** low-medium. Ollama 0.40.16's release notes say `/v1/responses` honours `truncation` and no longer
+truncates silently by default. Herd translates `/v1/responses` to `/api/chat`, which still cuts and answers 200, so
+a client that would be told by Ollama alone is only reported on Herd's dashboard. Not tested on 0.40.16+ here.
+
+**Proposed fix:** measure what `/v1/responses` returns on a current Ollama, then honour the request's `truncation`
+on Herd's side (`/api/chat` may take an equivalent field; check it first).
 
 ### An uncaught exception in the router never reaches `herd.jsonl` `FIXED` (found 2026-12-15)
 

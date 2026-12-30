@@ -2164,3 +2164,6 @@ Ollama, so they show placement, not speed.
 **Insight: an agent's own context check is only as good as what it can read.** `/api/show` answers "how large can
 this model be", and every client that sizes its prompts from it is wrong whenever the model is loaded smaller.
 The loaded value is in `/api/ps`, and Herd already has it per node.
+
+**Later the same day:** the estimate now counts tools, and the 8,192-token case above raises `input_truncated`
+(`docs/issues.md`, FIXED). Claude Code and Codex, run through the same router, stayed clear of it.

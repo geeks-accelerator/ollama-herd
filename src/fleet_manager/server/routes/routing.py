@@ -280,7 +280,9 @@ async def score_with_fallbacks(
     successfully scored. Returns ([], "") if no model/node combination works.
     """
     models_to_try = [inference_req.model] + inference_req.fallback_models
-    estimated_tokens = ScoringEngine.estimate_tokens(inference_req.messages)
+    estimated_tokens = ScoringEngine.estimate_tokens(
+        inference_req.messages, inference_req.raw_body.get("tools")
+    )
     # Stash it on the request so the trace can carry it.  Computed here anyway
     # for the context_fit signal, so this costs nothing and avoids a fourth
     # token estimator -- there are already three with different consumers
@@ -895,7 +897,7 @@ def check_context_overflow(entry: QueueEntry, registry) -> dict[str, str]:
 
     # Look up the serving node's context_length for the model
     node_id = entry.assigned_node
-    estimated_tokens = ScoringEngine.estimate_tokens(inference_req.messages)
+    estimated_tokens = inference_req.estimated_tokens or 0  # set when it was scored
     node = registry.get_node(node_id)
     ctx_length = 0
     if node and node.ollama:

@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A truncated agent request is now noticed.** The router's prompt estimate left out tool
+  definitions and tool calls, which are most of an agent's prompt, so `input_truncated` stayed
+  silent when Ollama cut a Hermes prompt of about 11,000 tokens to 4,098 and answered 200. Both now
+  count. The same estimate feeds context-fit scoring and the cost of moving a warm conversation,
+  so an agent's session is now weighed at its real size.
+
 ## [0.12.16] - 2026-12-27
 
 ### Added

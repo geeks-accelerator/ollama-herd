@@ -53,7 +53,7 @@ class TestPhase1EstimateIsCarried:
         """
         src = pathlib.Path("src/fleet_manager/server/routes/routing.py").read_text()
         assert "inference_req.estimated_tokens = estimated_tokens" in src
-        assert src.count("ScoringEngine.estimate_tokens(inference_req.messages)") >= 1
+        assert src.count("ScoringEngine.estimate_tokens(") == 1
 
     def test_the_trace_records_it(self):
         src = pathlib.Path("src/fleet_manager/server/streaming.py").read_text()

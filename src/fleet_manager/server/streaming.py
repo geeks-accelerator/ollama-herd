@@ -129,9 +129,12 @@ def _record_context_protection(
 # dropped whole), and the model lost a fact planted at the start both times.
 # Calibrated against 54,454 untruncated Ollama-format requests estimated at
 # >=1,000 tokens: the lowest evaluated/estimate ratio was 0.70 (p1 0.73), so 0.5
-# leaves a margin.  It misses truncation that keeps most of the prompt (Ollama
-# dropping one small message), deliberately: losing sensitivity is the cheaper
-# error than reporting data loss that did not happen.
+# leaves a margin.  With tool definitions counted (2026-12-30), whole agent
+# requests on gpt-oss:20b, which renders tools compactly, sat at 0.65 (Codex) to
+# 0.83 (Claude Code), and a truncated Hermes one at 0.36.  It misses truncation
+# that keeps most of the prompt (Ollama dropping one small message), deliberately:
+# losing sensitivity is the cheaper error than reporting data loss that did not
+# happen.
 TRUNCATION_RATIO = 0.5
 
 

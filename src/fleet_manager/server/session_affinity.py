@@ -164,9 +164,7 @@ def prefix_key_for(request) -> str:
     from fleet_manager.server.scorer import ScoringEngine  # token estimate, reused
 
     head = [{"role": "system", "content": c} for c in system]
-    if tools:
-        head.append({"role": "system", "content": json.dumps(tools)})
-    if ScoringEngine.estimate_tokens(head) < PREFIX_AFFINITY_MIN_TOKENS:
+    if ScoringEngine.estimate_tokens(head, tools) < PREFIX_AFFINITY_MIN_TOKENS:
         return ""
 
     blob = json.dumps(

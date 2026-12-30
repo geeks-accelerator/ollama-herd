@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import Collection
@@ -21,6 +22,10 @@ from fleet_manager.server.serializers import (
 logger = logging.getLogger(__name__)
 
 WARM_WINDOW_SECONDS = 1800  # 30 minutes
+
+
+def _json_chars(value) -> int:
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False))
 
 
 class ScoringEngine:
@@ -926,8 +931,12 @@ class ScoringEngine:
     IMAGE_TOKENS_PER_IMAGE = 150
 
     @staticmethod
-    def estimate_tokens(messages: list[dict]) -> int:
-        """Rough token estimate from message content (~4 chars per token).
+    def estimate_tokens(messages: list[dict], tools: list[dict] | None = None) -> int:
+        """Rough token estimate of a whole prompt (~4 chars per token).
+
+        ``tools`` and each message's ``tool_calls`` count as compact JSON: the
+        model reads them like any other text, and an agent's tool list is often
+        most of its prompt (Hermes Agent: ~8,000 of ~11,700 tokens).
 
         Good enough for routing decisions — not meant for billing accuracy.
         Accounts for image tokens in multimodal messages (both OpenAI and
@@ -951,8 +960,12 @@ class ScoringEngine:
             images = msg.get("images")
             if isinstance(images, list):
                 image_count += len(images)
+            if msg.get("tool_calls"):
+                total_chars += _json_chars(msg["tool_calls"])
             # Count role + overhead (~4 tokens per message for formatting)
             total_chars += 16
+        if tools:
+            total_chars += _json_chars(tools)
         text_tokens = total_chars // 4
         return max(1, text_tokens + image_count * ScoringEngine.IMAGE_TOKENS_PER_IMAGE)
 

@@ -53,7 +53,11 @@ class TestConfirmedTruncation:
 
 
 def test_overflow_routing_marks_the_request_with_the_window():
-    req = InferenceRequest(model="gemma3:4b", messages=[{"role": "user", "content": "x" * 24000}])
+    req = InferenceRequest(
+        model="gemma3:4b",
+        messages=[{"role": "user", "content": "x" * 24000}],
+        estimated_tokens=6000,
+    )
     node = SimpleNamespace(
         ollama=SimpleNamespace(
             models_loaded=[SimpleNamespace(name="gemma3:4b", context_length=2048)]

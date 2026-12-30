@@ -34,8 +34,8 @@ sets the size at the next cold load, so run `ollama stop <model>` once if it is 
 
 Without `context_length`, Hermes reads the model's maximum from `/api/show`. If the model is loaded smaller,
 Ollama cuts the prompt, returns 200, and Hermes answers badly with no error. Hermes needs at least 64,000
-tokens; its prompt and tools alone are about 12,000. `input_truncated` does not catch this yet, because the
-prompt estimate leaves out tool definitions (`docs/issues.md`, 2026-12-30).
+tokens; its prompt and tools alone are about 12,000. The `input_truncated` health check reports the loss after
+0.12.16; up to 0.12.16 its estimate left out tool definitions and it stayed silent (`docs/issues.md`, 2026-12-30).
 
 ## Subagents
 
